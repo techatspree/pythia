@@ -28,6 +28,18 @@ unset _sourced
 
 set -e
 
+# Fail fast when Docker is unreachable. The dev profile sets no JDBC URL on
+# purpose: Quarkus Dev Services starts PostgreSQL and supplies it. Without
+# Docker, Dev Services is skipped silently, the datasource is deactivated for
+# lack of a URL, and Quarkus dies a minute into the Gradle start with a
+# misleading "Unable to find datasource '<default>'" stack trace.
+if ! docker info >/dev/null 2>&1; then
+    echo "Error: Docker is not running (or 'docker' is not on PATH)." >&2
+    echo "The dev profile needs Docker: Quarkus Dev Services starts PostgreSQL in a container." >&2
+    echo "Start Docker, check that 'docker ps' responds, then rerun ./scripts/dev.sh." >&2
+    exit 1
+fi
+
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 PROJECT_ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
 FRONTEND_DIR="$PROJECT_ROOT/src/frontend"
