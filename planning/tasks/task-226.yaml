@@ -1,0 +1,358 @@
+id: task-226
+phase: phase-16
+title: No untranslated error text reaches the UI
+depends_on: [task-225]
+description: |
+  On the test system (staging) a German-language user sees the ErrorBanner
+  "You are not authorized to perform this action." right after starting
+  Pythia (reported 2026-12-15). That exact sentence is the body `message` of
+  the backend's `ForbiddenExceptionMapper`
+  (`src/backend/implementation/src/main/kotlin/io/pythia/rest/error/AuthorizationExceptionMappers.kt`).
+
+  ## Why it is still on staging
+
+  task-225 (done 2026-11-21, commit 43ed9c2) already stopped `assertOk`
+  from showing the backend's 401/403 body and shows the translated
+  `apiError.unauthorized`/`apiError.forbidden` instead. Measured today:
+  `git merge-base --is-ancestor 43ed9c2 v1.0.1` is FALSE. The newest release
+  is v1.0.1 (2026-10-12), and downstream deploys only releases, so staging
+  runs code from before task-225. The reported sentence disappears with the
+  next release that contains task-225. This task does not cut that release
+  (`./scripts/release.sh` is the user's decision), but its report must say so.
+
+  ## What is still English on `main` (measured 2026-12-15)
+
+  The user also asked that error messages be international in general.
+  These places still put English text in front of a German user on today's `main`:
+
+  1. `src/frontend/src/lib/api/errors.ts`, `assertOk`: for every status
+     other than 401/403 a non-empty JSON body `message` still wins over the
+     caller's translated fallback. The backend is English-only by convention,
+     so any body `message` is English. Today no backend producer of such a body
+     reaches `assertOk` (the 409 `ConflictDetailsDto.message` is read by
+     `UndoStore` itself, `MerlinStructureDiffDto` has no `message`, the
+     `McpGate` 404 is for MCP clients). So the preference is only a latent leak
+     waiting for the next mapper. It goes: `assertOk` never shows a
+     response body. The 16 files that call `assertOk` keep their call sites.
+  2. `src/frontend/src/lib/api/fetch.ts`:
+     - line 27: `throw new Error(\`Authentication failed: ${reason}\`)`. The
+       prefix is English. The `reason` comes from the identity provider (MSAL)
+       and stays as it is.
+     - lines 49 and 60: `connection.reportLost('The backend could not be
+       reached.')` / `('The backend is temporarily unavailable.')`. The
+       `ConnectionLostDialog` shows `connection.message` verbatim under its
+       translated body.
+  3. `src/frontend/src/lib/session/socket.ts:97`:
+     `onError(msg.message ?? 'Session error')`. It shows the backend's
+     WebSocket error frame (`SessionSocket.kt:35`, "Invalid or expired
+     ticket") or an English fallback in the session room's banner.
+  4. `src/frontend/src/lib/stores/undo.svelte.ts`: lines 51 (`Could not load
+     undo history:  ${res.status})`, which also has a stray parenthesis), 56
+     (`Could not load undo history: …`), 89 (`${kind} failed (${res.status})`)
+     and 95 (`Could not ${kind}: …`). The editor page puts `undoStore.error`
+     into its ErrorBanner.
+  5. `src/frontend/src/lib/components/CreateEstimationDialog.svelte:48-64`:
+     on any non-403 failure the banner shows the body `message` or
+     `res.statusText` ("Internal Server Error"). This is the hand-rolled twin
+     of `assertOk`.
+
+  ## Target
+
+  - **The backend stays English** (backend source is English-only, and the
+    bodies and the WebSocket frame are an API contract for non-SPA clients).
+    Only the comment on `ApiError` in `AuthorizationExceptionMappers.kt`
+    changes: the SPA never displays a response body, it always shows its own
+    translated text.
+  - **Every error text the SPA shows comes from the catalogs** (`de.json` and
+    `en.json`, key-for-key). A raw backend or identity-provider string may
+    appear only as an interpolated `{reason}`/`{message}` detail inside a
+    translated sentence, never on its own.
+  - `assertOk(res, fallback?)` throws
+    `new ApiError(messageForStatus(res.status, fallback), res.status)` for
+    every status and no longer reads the body. The `ApiErrorBody` interface
+    goes if nothing else imports it (measure with grep).
+  - `connection.reportLost(cause: ConnectionLossCause)`, where
+    `type ConnectionLossCause = 'unreachable' | 'unavailable'`. The store keeps
+    the cause, not a sentence. `ConnectionLostDialog` renders
+    `$_(\`connection.cause.${connection.cause}\`)`. This way the line follows a
+    later language switch, and TypeScript (svelte-check) rejects any free text.
+  - Socket error frames show `session.socket.error`. The raw frame text is
+    still logged (`log.error`, already there).
+  - `UndoStore` uses `assertOk` for its non-409 failures and wraps the result
+    in `history.loadFailed`/`history.undoFailed`/`history.redoFailed`
+    with `{message}`.
+  - `CreateEstimationDialog` uses `assertOk(res, $_('dialog.createEstimation.createFailed'))`.
+    It keeps its specific `dialog.createEstimation.forbidden` text for a 403,
+    chosen via `e instanceof ApiError && e.status === 403`.
+  - **A guard keeps it that way.** In `src/frontend/eslint.config.js`, a
+    `no-restricted-syntax` group named `untranslatedMessageBans` bans a string
+    literal or template literal as:
+    - the direct argument of `onError(…)`, or the right side of a `??`/`||`
+      inside it;
+    - the value assigned to `error`, `bannerMessage` or `errorMessage`, whether
+      a plain variable or a property.
+
+    `null` assignments stay legal (`Literal[raw=/^['"]/]` matches strings only).
+    Measured by running these exact selectors over `src/` today, there are
+    exactly 4 hits: `socket.ts:97`, and `undo.svelte.ts:51`, `56`, `95`.
+    These are the sites this task fixes. ESLint's flat config replaces rule
+    options rather than merging them, so the group is spread into BOTH the
+    `**/*.ts, **/*.svelte` block (after the raw-`fetch` entry) and the
+    `src/lib/api/fetch.ts` block, which today switches the whole rule `'off'`.
+    That block becomes `['error', ...untranslatedMessageBans]`, which keeps
+    raw `fetch` allowed there and the new bans in force. The e2e block is not
+    touched.
+
+  ## i18n keys (new)
+
+  | key | de | en |
+  |---|---|---|
+  | `apiError.authenticationFailed` | Die Anmeldung ist fehlgeschlagen: {reason} | Authentication failed: {reason} |
+  | `connection.cause.unreachable` | Der Server ist nicht erreichbar. | The backend could not be reached. |
+  | `connection.cause.unavailable` | Der Server ist vorübergehend nicht verfügbar. | The backend is temporarily unavailable. |
+  | `session.socket.error` | Die Live-Verbindung zur Sitzung ist fehlgeschlagen. Bitte laden Sie die Seite neu. | The live connection to the session failed. Please reload the page. |
+  | `history.loadFailed` | Der Änderungsverlauf konnte nicht geladen werden: {message} | Could not load the undo history: {message} |
+  | `history.undoFailed` | Die Änderung konnte nicht rückgängig gemacht werden: {message} | Could not undo: {message} |
+  | `history.redoFailed` | Die Änderung konnte nicht wiederhergestellt werden: {message} | Could not redo: {message} |
+  | `dialog.createEstimation.createFailed` | Die Kalkulation konnte nicht angelegt werden. | The estimation could not be created. |
+
+  ## Out of scope (measured, deliberate)
+
+  - Developer/operator invariant errors that are thrown, not shown as a
+    message to an end user: `src/lib/methods/registry.ts:40`,
+    `src/lib/config/runtimeConfig.ts:135`, `src/lib/auth/index.ts:21,23`,
+    `src/lib/auth/EntraAuthProvider.ts:33`. They name code or config keys
+    and stay English.
+  - Backend exception texts (`throw NotFoundException("…")` etc.) stay
+    English. With item 1 done, no response body reaches the UI anyway.
+
+  ## Wireframes
+
+  Only the TEXT of existing states changes, plus one new testid on the
+  connection dialog's cause line. All banners are the shared `ErrorBanner`
+  (`data-testid="error-banner"`, unchanged).
+
+  ### Verbindungsverlust-Dialog: server unreachable (German UI)
+
+      +--------------------------------------------------------------+
+      | Verbindung zum Server verloren                               |
+      | Ihre letzte Änderung konnte nicht gespeichert werden und ist |
+      | verloren. Um das Speichern inkonsistenter Daten zu vermeiden,|
+      | ist die Anwendung angehalten, bis der Server wieder          |
+      | erreichbar ist.                                              |
+      | Der Server ist nicht erreichbar.                             |
+      | (*) Verbindung wird wiederhergestellt…                       |
+      | [ Verstanden — meine letzte Änderung ist verloren ]          |
+      +--------------------------------------------------------------+
+
+  - The cause line gets the NEW `data-testid="connection-lost.cause"`. Its text
+    is `connection.cause.unreachable` (a failed fetch) or
+    `connection.cause.unavailable` (502/503/504). Everything else is unchanged
+    (`connection.*` keys, `role="alertdialog"`).
+  - Same for every user, and shown only while `connection.blocked`.
+
+  ### Schätzsitzung (room): WebSocket error frame (German UI)
+
+      | Schätzsitzung "Angebot Portal-Relaunch"                                 |
+      | +---------------------------------------------------------------------+ |
+      | | Die Live-Verbindung zur Sitzung ist fehlgeschlagen. Bitte laden     | |
+      | | Sie die Seite neu.                                              [x] | |
+      | +---------------------------------------------------------------------+ |
+      | …                                                                       |
+
+  - Text: `session.socket.error`. Shown when the backend sends
+    `{"type":"error",…}` (e.g. an expired ws ticket). Same for every role.
+
+  ### Version-Editor: undo fails with HTTP 500 (German UI)
+
+      | [ ↶ ] [ ↷ ]  Angebot Portal-Relaunch · Version 2 (Entwurf)              |
+      | +---------------------------------------------------------------------+ |
+      | | Die Änderung konnte nicht rückgängig gemacht werden: Die Anfrage    | |
+      | | ist fehlgeschlagen (HTTP 500).                                  [x] | |
+      | +---------------------------------------------------------------------+ |
+      | …                                                                       |
+
+  - Text: `history.undoFailed` with `{message}` = `apiError.requestFailed`.
+    Redo and history loading use `history.redoFailed`/`history.loadFailed` the
+    same way. The 409 conflict path (`UndoConflictDialog`) is unchanged.
+
+  ### Neues Angebot dialog: create fails with HTTP 500 (German UI)
+
+      +--------------------------------------------------------------+
+      | Neues Angebot                                                |
+      | +----------------------------------------------------------+ |
+      | | Die Kalkulation konnte nicht angelegt werden.        [x] | |
+      | +----------------------------------------------------------+ |
+      | Angebot *     [ Portal-Relaunch 2027                       ] |
+      | Methode       [ Drei-Punkt (PERT)                        v ] |
+      | Beschreibung  [                                            ] |
+      |                               [ Abbrechen ]  [ Speichern ]   |
+      +--------------------------------------------------------------+
+
+  - Text: `dialog.createEstimation.createFailed`. For a 403 the
+    existing `dialog.createEstimation.forbidden` is shown unchanged. Existing
+    testids (`create-estimation.dialog`, …) are unchanged.
+
+steps:
+  - |
+    Add the eight keys from the description's i18n table to BOTH
+    `src/frontend/src/lib/i18n/de.json` and `src/frontend/src/lib/i18n/en.json`,
+    at the listed paths, with exactly the listed texts.
+  - |
+    `src/frontend/src/lib/api/errors.ts`: make `assertOk` throw
+    `new ApiError(messageForStatus(res.status, fallback), res.status)` for every
+    non-ok status without reading the body. Delete the body parsing and,
+    if `grep -rn ApiErrorBody src/frontend/src` shows no other user, the
+    `ApiErrorBody` interface. Rewrite the doc comments to state the
+    rule: the SPA never shows a response body, because the backend is
+    English-only (task-226).
+  - |
+    `src/frontend/src/lib/stores/connection.svelte.ts`: export
+    `type ConnectionLossCause = 'unreachable' | 'unavailable'`, replace
+    `message = $state('')` with `cause = $state<ConnectionLossCause | null>(null)`,
+    and change `reportLost(message: string)` to `reportLost(cause: ConnectionLossCause)`.
+    Keep the `log.error('Backend connection lost:', cause)` line. Clear the
+    cause wherever the store resets today. In `src/frontend/src/lib/api/fetch.ts`
+    call `connection.reportLost('unreachable')` (line 49) and
+    `connection.reportLost('unavailable')` (line 60). In
+    `src/frontend/src/lib/components/ConnectionLostDialog.svelte` render the cause
+    line as wireframed: `{#if connection.cause}<p data-testid="connection-lost.cause" …>{$_(\`connection.cause.${connection.cause}\`)}</p>{/if}`,
+    keeping the existing classes.
+  - |
+    `src/frontend/src/lib/api/fetch.ts:27`: throw
+    `new Error(get(_)('apiError.authenticationFailed', { values: { reason } }), { cause: e })`,
+    importing `get` from `svelte/store` and `_` from `svelte-i18n` (the
+    `errors.ts` pattern). The root `+layout.ts` awaits `waitLocale()` before
+    any `apiFetch`, so the catalog is loaded.
+  - |
+    `src/frontend/src/lib/session/socket.ts:97`: keep
+    `log.error('session socket error frame:', msg.message)` and call
+    `onError(get(_)('session.socket.error'))` (`get`/`_` are already imported
+    for `session.socket.gone`).
+  - |
+    `src/frontend/src/lib/stores/undo.svelte.ts`: replace the non-ok checks at
+    lines 51 and 89 with `await assertOk(res)` (import from `#lib/api/errors.ts`).
+    Keep the 409 branch before it. Set `this.error` through `get(_)`:
+    `history.loadFailed` (load) and `history.undoFailed`/`history.redoFailed`
+    (picked by `kind`), each with `{ values: { message: messageOf(e) } }`. Keep
+    the `log.error` calls.
+  - |
+    `src/frontend/src/lib/components/CreateEstimationDialog.svelte`: replace the
+    hand-rolled `if (!res.ok) { … }` block with
+    `await assertOk(res, $_('dialog.createEstimation.createFailed'))` inside the
+    existing try. In the catch, show `$_('dialog.createEstimation.forbidden')`
+    when `e instanceof ApiError && e.status === 403`, otherwise
+    `e.message`. Keep the `log.error('CreateEstimationDialog: create failed …', …)`
+    call with the status. `res.statusText` and `body.message` no longer appear in the file.
+  - |
+    `src/backend/implementation/src/main/kotlin/io/pythia/rest/error/AuthorizationExceptionMappers.kt`:
+    comment only. The `ApiError` comment must say the SPA never displays any
+    response body (task-226), not only for 401/403. Change no code.
+  - |
+    The guard: in `src/frontend/eslint.config.js` define
+    `const untranslatedMessageBans = [...]` with these four entries, each with a
+    message that points to the i18n catalogs and `src/lib/i18n/CLAUDE.md`:
+      "CallExpression[callee.name='onError'] > :matches(Literal[raw=/^['\"]/], TemplateLiteral)"
+      "CallExpression[callee.name='onError'] > LogicalExpression > :matches(Literal[raw=/^['\"]/], TemplateLiteral)"
+      "AssignmentExpression[left.property.name=/^(error|bannerMessage|errorMessage)$/] > :matches(Literal[raw=/^['\"]/], TemplateLiteral)"
+      "AssignmentExpression[left.name=/^(error|bannerMessage|errorMessage)$/] > :matches(Literal[raw=/^['\"]/], TemplateLiteral)"
+    Spread it after the raw-`fetch` entry in the `**/*.ts, **/*.svelte` block.
+    In the `src/lib/api/fetch.ts` block, replace `'no-restricted-syntax': 'off'`
+    with `['error', ...untranslatedMessageBans]`. Leave the e2e block unchanged.
+    Then `cd src/frontend && npx eslint src` must report no
+    `no-restricted-syntax` error.
+  - |
+    Prove the guard: temporarily add `bannerMessage = 'Kaputt';` to a handler in
+    `src/frontend/src/lib/components/CreateEstimationDialog.svelte` and
+    `onError('x')` to `src/frontend/src/lib/session/socket.ts`. Run
+    `cd src/frontend && npx eslint src/lib/components/CreateEstimationDialog.svelte src/lib/session/socket.ts`
+    and confirm it fails on both lines. Then revert both and re-run it green.
+  - |
+    Documentation: in `src/frontend/src/lib/i18n/CLAUDE.md` add a short
+    "Error messages" paragraph: every user-visible error text is a catalog
+    key, `assertOk` never shows a response body, raw external text appears only
+    as an interpolated detail, connection loss carries a typed cause, and the
+    `untranslatedMessageBans` ESLint group enforces it (task-226). Update the
+    `assertOk` description in `src/frontend/CLAUDE.md` if it still says a body
+    `message` wins.
+  - |
+    e2e, through the Page Object Model:
+    - Create `src/frontend/e2e/pages/ConnectionLostDialog.ts` (root
+      `getByRole('alertdialog')`, `cause` = `getByTestId('connection-lost.cause')`,
+      `acknowledge` button) and export it from `src/frontend/e2e/pages/index.ts`.
+    - Make `src/frontend/e2e/connection-lost.test.ts` use it and assert
+      `await expect(dialog.cause).toHaveText(catalogText('connection.cause.unreachable'))`
+      after the reload with aborted `/api` calls.
+    - In `src/frontend/e2e/create-estimation.spec.ts` add a test that routes the
+      `POST …/estimations` to a 500 with JSON body
+      `{"message":"Internal English detail","status":500}` and asserts, through
+      the existing `CreateEstimationDialog`/`ErrorBanner` page objects, that the
+      banner shows `catalogText('dialog.createEstimation.createFailed')`. This
+      proves the body is ignored.
+    Before running Playwright, check that :8090, :5173 and :5432 are free (stop
+    if not), start `./scripts/dev.sh`, run
+    `E2E_LANG=en npx playwright test e2e/connection-lost.test.ts e2e/create-estimation.spec.ts e2e/authorization-error.test.ts e2e/undo.test.ts e2e/session-connection.test.ts`
+    and then the same with `E2E_LANG=de`. Afterwards stop only the `dev.sh`
+    this task started (SIGTERM).
+  - |
+    Report: the staging banner reported on 2026-12-15 is the pre-task-225 code
+    of v1.0.1. Staging shows translated messages only after a release
+    (`./scripts/release.sh <X.Y.Z>`) that contains task-225 and this task.
+    Cutting it is the user's call.
+  - |
+    Run `./gradlew :frontend:check` and then `./gradlew build`.
+
+validation:
+  - |
+    jq -e '.apiError.authenticationFailed and .connection.cause.unreachable and .connection.cause.unavailable and .session.socket.error and .history.loadFailed and .history.undoFailed and .history.redoFailed and .dialog.createEstimation.createFailed' src/frontend/src/lib/i18n/de.json
+  - |
+    jq -e '.apiError.authenticationFailed and .connection.cause.unreachable and .connection.cause.unavailable and .session.socket.error and .history.loadFailed and .history.undoFailed and .history.redoFailed and .dialog.createEstimation.createFailed' src/frontend/src/lib/i18n/en.json
+  - |
+    ! grep -nE "body\??\.message|bodyMessage" src/frontend/src/lib/api/errors.ts
+  - |
+    ! grep -nE "reportLost\('The|Authentication failed" src/frontend/src/lib/api/fetch.ts
+  - |
+    grep -q "reportLost('unreachable')" src/frontend/src/lib/api/fetch.ts && grep -q "reportLost('unavailable')" src/frontend/src/lib/api/fetch.ts
+  - |
+    grep -q "ConnectionLossCause" src/frontend/src/lib/stores/connection.svelte.ts
+  - |
+    grep -q 'data-testid="connection-lost.cause"' src/frontend/src/lib/components/ConnectionLostDialog.svelte && ! grep -q "connection.message" src/frontend/src/lib/components/ConnectionLostDialog.svelte
+  - |
+    ! grep -nE "'Session error'|onError\(msg\.message" src/frontend/src/lib/session/socket.ts && grep -q "session.socket.error" src/frontend/src/lib/session/socket.ts
+  - |
+    ! grep -nE "Could not|failed \(" src/frontend/src/lib/stores/undo.svelte.ts && grep -q "history.undoFailed" src/frontend/src/lib/stores/undo.svelte.ts && grep -q "log.error" src/frontend/src/lib/stores/undo.svelte.ts
+  - |
+    ! grep -nE "body\.message|statusText" src/frontend/src/lib/components/CreateEstimationDialog.svelte && grep -q "dialog.createEstimation.createFailed" src/frontend/src/lib/components/CreateEstimationDialog.svelte && grep -q "log.error" src/frontend/src/lib/components/CreateEstimationDialog.svelte
+  - |
+    grep -q "untranslatedMessageBans" src/frontend/eslint.config.js && grep -q "callee.name='onError'" src/frontend/eslint.config.js && ! grep -q "'no-restricted-syntax': 'off'" src/frontend/eslint.config.js
+  - |
+    cd src/frontend && npx eslint src
+  - |
+    test -f src/frontend/e2e/pages/ConnectionLostDialog.ts && grep -q "ConnectionLostDialog" src/frontend/e2e/pages/index.ts && grep -q "from './pages'" src/frontend/e2e/connection-lost.test.ts && grep -q "connection.cause.unreachable" src/frontend/e2e/connection-lost.test.ts
+  - |
+    grep -q "dialog.createEstimation.createFailed" src/frontend/e2e/create-estimation.spec.ts
+  - |
+    grep -q "task-226" src/frontend/src/lib/i18n/CLAUDE.md
+  - |
+    ./gradlew :frontend:check
+  - |
+    ./gradlew build
+
+outputs:
+  - modified: src/frontend/src/lib/i18n/de.json
+  - modified: src/frontend/src/lib/i18n/en.json
+  - modified: src/frontend/src/lib/api/errors.ts
+  - modified: src/frontend/src/lib/api/fetch.ts
+  - modified: src/frontend/src/lib/stores/connection.svelte.ts
+  - modified: src/frontend/src/lib/components/ConnectionLostDialog.svelte
+  - modified: src/frontend/src/lib/session/socket.ts
+  - modified: src/frontend/src/lib/stores/undo.svelte.ts
+  - modified: src/frontend/src/lib/components/CreateEstimationDialog.svelte
+  - modified: src/frontend/eslint.config.js
+  - modified: src/backend/implementation/src/main/kotlin/io/pythia/rest/error/AuthorizationExceptionMappers.kt
+  - modified: src/frontend/src/lib/i18n/CLAUDE.md
+  - modified: src/frontend/CLAUDE.md
+  - created: src/frontend/e2e/pages/ConnectionLostDialog.ts
+  - modified: src/frontend/e2e/pages/index.ts
+  - modified: src/frontend/e2e/connection-lost.test.ts
+  - modified: src/frontend/e2e/create-estimation.spec.ts
