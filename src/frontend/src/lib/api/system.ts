@@ -1,6 +1,8 @@
 import { apiFetch } from '#lib/api/fetch.ts';
 import { assertOk } from '#lib/api/errors.ts';
 import type { components } from '#lib/api/schema.d.ts';
+import { get } from 'svelte/store';
+import { _ } from 'svelte-i18n';
 
 // Thin typed wrappers over apiFetch for the per-installation system settings
 // (task-146). The stylesheet itself is NOT fetched here — the root layout pulls
@@ -9,6 +11,7 @@ import type { components } from '#lib/api/schema.d.ts';
 
 export type SystemSettingsDto = components['schemas']['SystemSettingsDto'];
 export type EffortDriverDto = components['schemas']['EffortDriverDto'];
+export type ApplicationVersionDto = components['schemas']['ApplicationVersionDto'];
 
 const BASE = '/api/system';
 
@@ -16,6 +19,13 @@ export async function getSystemSettings(): Promise<SystemSettingsDto> {
 	const res = await apiFetch(BASE);
 	await assertOk(res, 'Failed to load the system settings');
 	return (await res.json()) as SystemSettingsDto;
+}
+
+/** The running application's version (task-227); signed-in users only. */
+export async function getApplicationVersion(): Promise<ApplicationVersionDto> {
+	const res = await apiFetch(`${BASE}/version`);
+	await assertOk(res, get(_)('footer.versionLoadFailed'));
+	return (await res.json()) as ApplicationVersionDto;
 }
 
 export async function updateSystemSettings(displayName: string | null): Promise<void> {

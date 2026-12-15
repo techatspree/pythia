@@ -115,6 +115,15 @@
           }
         }
       },
+      "ApplicationVersionDto" : {
+        "type" : "object",
+        "required" : [ "version" ],
+        "properties" : {
+          "version" : {
+            "type" : "string"
+          }
+        }
+      },
       "AssignmentConflictDto" : {
         "type" : "object",
         "required" : [ "estimatorId", "displayName", "bucketId", "at" ],
@@ -3839,6 +3848,34 @@
         },
         "security" : [ {
           "SecurityScheme" : [ "ADMIN" ]
+        } ]
+      }
+    },
+    "/api/system/version" : {
+      "get" : {
+        "summary" : "The running application's version (signed-in users)",
+        "operationId" : "getApplicationVersion",
+        "tags" : [ "System" ],
+        "responses" : {
+          "200" : {
+            "description" : "OK",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApplicationVersionDto"
+                }
+              }
+            }
+          },
+          "401" : {
+            "description" : "Not signed in"
+          },
+          "403" : {
+            "description" : "Not Allowed"
+          }
+        },
+        "security" : [ {
+          "SecurityScheme" : [ ]
         } ]
       }
     },

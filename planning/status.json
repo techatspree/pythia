@@ -1339,6 +1339,18 @@
       "started_at": "2026-11-21T19:27:22+00:00",
       "completed_at": "2026-11-21T19:38:22+00:00",
       "notes": "Translate the hardcoded English authorization/status error messages in src/frontend/src/lib/api/errors.ts into the i18n catalogs"
+    },
+    "task-226": {
+      "status": "pending",
+      "started_at": null,
+      "completed_at": null,
+      "notes": "Backend error messages (e.g. 'You are not authorized to perform this action.') are shown in English in the German UI; localise all error messages"
+    },
+    "task-227": {
+      "status": "done",
+      "started_at": "2026-12-15T15:47:14+00:00",
+      "completed_at": "2026-12-15T15:53:28+00:00",
+      "notes": "The app shows no version; display the running application's version (gradle.properties version=) in the footer"
     }
   }
 }

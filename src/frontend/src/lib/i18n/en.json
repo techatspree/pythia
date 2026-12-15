@@ -617,7 +617,9 @@
     }
   },
   "footer": {
-    "ossNotices": "Open-source licenses"
+    "ossNotices": "Open-source licenses",
+    "version": "Version {version}",
+    "versionLoadFailed": "The application version could not be loaded."
   },
   "ossNotices": {
     "title": "Open-source licenses",

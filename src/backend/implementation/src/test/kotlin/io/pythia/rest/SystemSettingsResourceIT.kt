@@ -5,6 +5,7 @@ import io.restassured.RestAssured.given
 import io.restassured.http.ContentType
 import org.hamcrest.Matchers.containsString
 import org.hamcrest.Matchers.equalTo
+import org.hamcrest.Matchers.matchesPattern
 import org.hamcrest.Matchers.nullValue
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.Test
@@ -33,6 +34,21 @@ class SystemSettingsResourceIT {
             .`when`().put("/api/system/effort-drivers").then().statusCode(200)
         given().header("Authorization", admin)
             .`when`().delete("/api/system/css").then().statusCode(204)
+    }
+
+    @Test
+    fun `GET api system version needs a signed-in user — 401 anonymously`() {
+        given()
+            .`when`().get("/api/system/version")
+            .then().statusCode(401)
+    }
+
+    @Test
+    fun `GET api system version returns the Gradle version, not the fallback`() {
+        given().header("Authorization", "Dev dev-viewer")
+            .`when`().get("/api/system/version")
+            .then().statusCode(200)
+            .body("version", matchesPattern("""^\d+\.\d+\.\d+(-SNAPSHOT)?$"""))
     }
 
     @Test

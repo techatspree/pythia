@@ -617,7 +617,9 @@
     }
   },
   "footer": {
-    "ossNotices": "Open-Source-Lizenzen"
+    "ossNotices": "Open-Source-Lizenzen",
+    "version": "Version {version}",
+    "versionLoadFailed": "Die Programmversion konnte nicht geladen werden."
   },
   "ossNotices": {
     "title": "Open-Source-Lizenzen",

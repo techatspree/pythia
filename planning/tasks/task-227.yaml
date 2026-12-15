@@ -1,0 +1,279 @@
+id: task-227
+phase: phase-18
+title: Show the running application's version in the footer
+depends_on: [task-210, task-218]
+description: |
+  Pythia shows no version anywhere in its UI. When someone looks at staging
+  or production, they cannot tell which release is running. That was exactly
+  the question behind task-226: staging still ran v1.0.1.
+
+  ## Dependencies
+
+  task-210 built the `AppFooter`. task-218 was the last task that changed
+  `SystemSettingsResource` (it added `PUT /api/system/mcp`). task-218 is in
+  phase-21, a later phase than this task's phase-18, so this dependency
+  deliberately crosses the phase order. The REST-layer rule
+  requires it, and both dependencies are done, so nothing is blocked.
+
+  ## Which version ("the Maven version")
+
+  Pythia builds with Gradle, not Maven, so the request means the
+  Maven-style project version. There is exactly ONE such version: the line
+  `version=` in the root `gradle.properties` (measured today:
+  `version=1.0.2-SNAPSHOT`, line 38). Only `./scripts/release.sh` changes it
+  (task-193). The Quarkus Gradle plugin already hands it to the backend as
+  `quarkus.application.version`. `application.properties:50` reads it with an
+  `unversioned` fallback for the OpenAPI `info.version`, and the committed
+  `src/frontend/src/lib/api/openapi.json` carries `"version": "1.0.2-SNAPSHOT"`
+  (measured with `jq -r .info.version`). `src/frontend/package.json`'s
+  `"version": "0.0.1"` is a meaningless npm placeholder and must NOT be used.
+
+  ## Design decisions
+
+  - **The running backend reports the version.** A value baked into the SPA
+    at build time would also be correct today, because both images come from
+    the same commit. But only the backend reports what is actually *running*,
+    and it already has the value. The frontend shows what the backend reports.
+  - **New endpoint `GET /api/system/version`** in `SystemSettingsResource`
+    (`@Path("/api/system")`), response `200 application/json`
+    `ApplicationVersionDto { "version": "1.0.2-SNAPSHOT" }`. The value comes
+    from `@ConfigProperty(name = "quarkus.application.version", defaultValue = "unversioned")`.
+  - **Authenticated (`@Authenticated`), NOT `@PermitAll`.** `GET /api/system`
+    is public only because the login screen needs the branding. The version
+    is not branding, and the project deliberately avoids publishing
+    version information to anonymous visitors (the notices file is
+    "no versions, by design", task-210). The footer renders only for a
+    signed-in user anyway. An anonymous call gets `401`.
+  - **Not a field of `SystemSettingsDto`.** That DTO is the installation's
+    editable settings, and putting it there would expose the version
+    anonymously. The new endpoint does no DB access and no
+    INFO log per request (a footer load happens on every page start): a DEBUG
+    log is enough.
+  - **Frontend:** `getApplicationVersion()` in `src/frontend/src/lib/api/system.ts`
+    and a small `version` store in `src/frontend/src/lib/stores/version.svelte.ts`
+    (the `system.svelte.ts` pattern), loaded once when the footer first shows
+    for a signed-in account. A load failure must be visible: it is logged
+    (`log.error`) AND shown through the shared `ErrorBanner` inside the footer,
+    per the frontend error rule. A silent fallback is not allowed.
+  - The version string is shown verbatim (no `#lib/format.ts`; it is an
+    identifier, not a number), inside the translated `footer.version` sentence.
+
+  ## i18n keys (new)
+
+  | key | de | en |
+  |---|---|---|
+  | `footer.version` | Version {version} | Version {version} |
+  | `footer.versionLoadFailed` | Die Programmversion konnte nicht geladen werden. | The application version could not be loaded. |
+
+  ## Wireframes
+
+  The existing `AppFooter` (`data-testid="app-footer"`, task-210) gets a
+  version on the LEFT. The licences link stays on the right.
+
+  ### Any page, signed in: footer with version (German UI)
+
+      | …                                                                          |
+      +----------------------------------------------------------------------------+
+      | Version 1.0.2-SNAPSHOT                               Open-Source-Lizenzen  |
+      +----------------------------------------------------------------------------+
+
+  - New `<span data-testid="app-footer.version">`, text
+    `footer.version` with `{version}` = the backend's value.
+    `text-ink-faint`, `text-xs` (tokens only, no raw palette class).
+    The row changes from `justify-end` to `justify-between`.
+  - All roles (VIEWER, ESTIMATOR, ADMIN) see it. The footer still renders only
+    with an `account`. Before the version has loaded, the span is not rendered
+    (no placeholder text, no layout jump of the link: it stays right-aligned).
+  - `app-footer.oss-notices` is unchanged.
+
+  ### Any page, signed in: version could not be loaded (German UI)
+
+      | …                                                                          |
+      +----------------------------------------------------------------------------+
+      | +------------------------------------------------------------------------+ |
+      | | Die Programmversion konnte nicht geladen werden.                   [x] | |
+      | +------------------------------------------------------------------------+ |
+      |                                                      Open-Source-Lizenzen  |
+      +----------------------------------------------------------------------------+
+
+  - The shared `ErrorBanner` (`data-testid="error-banner"`, unchanged) with
+    `footer.versionLoadFailed`, above the row inside the footer. It can be
+    dismissed, and then it stays dismissed (no retry loop). The version span
+    is absent.
+
+  ### Login screen (not signed in): unchanged
+
+  - No footer, so no version, and no call to `/api/system/version`.
+
+steps:
+  - |
+    Backend DTO: create
+    `src/backend/implementation/src/main/kotlin/io/pythia/rest/dto/ApplicationVersionDto.kt`
+    with `data class ApplicationVersionDto(val version: String)` and a comment
+    saying the value is `version=` from `gradle.properties` via
+    `quarkus.application.version` (task-227).
+  - |
+    Backend endpoint in
+    `src/backend/implementation/src/main/kotlin/io/pythia/rest/SystemSettingsResource.kt`:
+    inject `@param:ConfigProperty(name = "quarkus.application.version", defaultValue = "unversioned") private val applicationVersion: String`
+    through the constructor (the `AuthConfig.kt` annotation form). Add
+    `@GET @Path("/version") @Produces(MediaType.APPLICATION_JSON) @Authenticated`
+    (`io.quarkus.security.Authenticated`) `fun getApplicationVersion(): ApplicationVersionDto`,
+    with `@Operation(summary = "The running application's version (signed-in users)")`,
+    `@APIResponse(responseCode = "200", content = [Content(schema = Schema(implementation = ApplicationVersionDto::class))])`
+    and `@APIResponse(responseCode = "401", description = "Not signed in")`.
+    Log `Log.debug("Application version requested: $applicationVersion")`. Extend
+    the class comment: this read is authenticated, unlike the two public
+    branding reads, because a version is not branding.
+  - |
+    Backend test in
+    `src/backend/implementation/src/test/kotlin/io/pythia/rest/SystemSettingsResourceIT.kt`:
+    - `GET /api/system/version` with no `Authorization` is `401`;
+    - as `Dev dev-viewer` it is `200`, and `version` matches
+      `^\d+\.\d+\.\d+(-SNAPSHOT)?$`. This proves Gradle supplied the version
+      and it is not the `unversioned` fallback.
+    Run `./gradlew :backend:implementation:test --tests "io.pythia.rest.SystemSettingsResourceIT"`.
+    If the test reads `unversioned`, Gradle does not hand the version to
+    `@QuarkusTest`. Fix that wiring in
+    `src/backend/implementation/build.gradle.kts` (for example
+    `quarkus.application.version` set from `project.version` in the test task's system properties) and list the
+    file in the report. Never loosen the assertion.
+  - |
+    Run `./gradlew build` once so that `openapi.json` and `schema.d.ts` are
+    regenerated with the new operation and `ApplicationVersionDto`. Leave them
+    in the working tree for the user to commit (CI's
+    `verifyOpenApiSchemaCommitted` drift gate fails without them). Redocly
+    (`./gradlew staticAnalysis`, blocking) must stay green.
+  - |
+    Frontend API + store: in `src/frontend/src/lib/api/system.ts` add
+    `export type ApplicationVersionDto = components['schemas']['ApplicationVersionDto']`
+    and `getApplicationVersion(): Promise<ApplicationVersionDto>` (`apiFetch('/api/system/version')`,
+    `assertOk(res, get(_)('footer.versionLoadFailed'))`, importing `get` from `svelte/store`
+    and `_` from `svelte-i18n` as `#lib/api/errors.ts` does). Create
+    `src/frontend/src/lib/stores/version.svelte.ts`: a class with
+    `version = $state<string | null>(null)`, `error = $state<string | null>(null)`,
+    and `load()`. `load()` runs at most once (a `loaded` flag). On failure it
+    calls `log.error('application version: load failed', e)` and sets
+    `error = get(_)('footer.versionLoadFailed')`. Export a singleton
+    `applicationVersion`. Use `log` from `#lib/log.ts`, never `console.*`.
+  - |
+    Add the two keys from the i18n table to `src/frontend/src/lib/i18n/de.json`
+    and `src/frontend/src/lib/i18n/en.json` under `footer`, with exactly the
+    listed texts. `Version {version}` is deliberately the same in both
+    catalogs: "Version" is also the German word. Do not "translate" it into
+    something else. Then run the key-parity check from the validation section.
+  - |
+    `src/frontend/src/lib/components/AppFooter.svelte`, as wireframed: when
+    `account` is set, call `applicationVersion.load()` in an `$effect`. Render the
+    `ErrorBanner` (`#lib/components/ErrorBanner.svelte`) with
+    `message={applicationVersion.error}` and `ondismiss` clearing it, above the
+    row. Change the row to `justify-between`. Render
+    `{#if applicationVersion.version}<span data-testid="app-footer.version" class="text-ink-faint">{$_('footer.version', { values: { version: applicationVersion.version } })}</span>{/if}`
+    on the left. The link must stay right-aligned when the span is absent, so
+    put it in a `ml-auto` wrapper or the like. Update the component's comment:
+    the footer also shows the running version (task-227).
+  - |
+    e2e through the Page Object Model: in `src/frontend/e2e/pages/AppFooter.ts`
+    add `version` (`getByTestId('app-footer').getByTestId('app-footer.version')`),
+    `expectVersion(version: string)` that asserts
+    `toHaveText(catalogText('footer.version').replace('{version}', version))`,
+    `expectVersionAbsent()`, and `expectVersionError()` that asserts
+    `getByTestId('app-footer').getByTestId('error-banner')` has text
+    `catalogText('footer.versionLoadFailed')`. It is scoped to the footer, so a
+    page banner that is visible at the same time cannot cause a strict-mode
+    violation; the page-wide `ErrorBanner` page object is not used here. Create `src/frontend/e2e/app-version.test.ts` (imports
+    from `./pages`):
+    - signed in as `dev-viewer`, the footer shows the version that
+      `GET /api/system/version` returns. Fetch it in the test with an
+      authenticated Playwright request context (`Authorization: Dev dev-viewer`,
+      the `endpoint-authorization.test.ts` pattern). Never hardcode
+      `1.0.2-SNAPSHOT`;
+    - with `/api/system/version` routed to a 500 (install the route before
+      `page.goto`), `footer.expectVersionError()` and
+      `expectVersionAbsent()` hold. A 500 is safe here: only 502/503/504 trigger
+      the connection-lost dialog (`src/frontend/src/lib/api/fetch.ts:59`);
+    - the API contract: the endpoint without `Authorization` is `401`.
+    Before running Playwright, check that :8090, :5173 and :5432 are free (stop
+    if not), start `./scripts/dev.sh`, run
+    `E2E_LANG=en npx playwright test e2e/app-version.test.ts e2e/oss-notices.test.ts`
+    and then the same with `E2E_LANG=de` from `src/frontend`. Afterwards stop
+    only the `dev.sh` this task started (SIGTERM).
+  - |
+    Documentation: in `src/frontend/CLAUDE.md`, section "The one app footer
+    (`AppFooter`)", add that the footer's left side shows the running backend's
+    version (`app-footer.version`, from `GET /api/system/version`, task-227),
+    and that a load failure shows an `ErrorBanner` in the footer. In
+    `src/backend/CLAUDE.md`, next to the system-settings paragraphs, add one
+    line: `GET /api/system/version` → `ApplicationVersionDto` (`@Authenticated`,
+    `200`/`401`), the value of `quarkus.application.version` = `version=` in
+    `gradle.properties`, deliberately not public.
+  - |
+    Run `./gradlew :frontend:check` and then `./gradlew build`.
+
+validation:
+  - |
+    test -f src/backend/implementation/src/main/kotlin/io/pythia/rest/dto/ApplicationVersionDto.kt && grep -q "data class ApplicationVersionDto(val version: String)" src/backend/implementation/src/main/kotlin/io/pythia/rest/dto/ApplicationVersionDto.kt
+  - |
+    grep -B4 -A4 '@Path("/version")' src/backend/implementation/src/main/kotlin/io/pythia/rest/SystemSettingsResource.kt | grep -q "@Authenticated"
+  - |
+    grep -q 'quarkus.application.version' src/backend/implementation/src/main/kotlin/io/pythia/rest/SystemSettingsResource.kt && grep -q 'Log.debug("Application version' src/backend/implementation/src/main/kotlin/io/pythia/rest/SystemSettingsResource.kt
+  - |
+    grep -q "/api/system/version" src/backend/implementation/src/test/kotlin/io/pythia/rest/SystemSettingsResourceIT.kt
+  - |
+    jq -e '.paths["/api/system/version"].get and .components.schemas.ApplicationVersionDto' src/frontend/src/lib/api/openapi.json
+  - |
+    grep -q "getApplicationVersion" src/frontend/src/lib/api/system.ts
+  - |
+    test -f src/frontend/src/lib/stores/version.svelte.ts && grep -q "log.error" src/frontend/src/lib/stores/version.svelte.ts && ! grep -q "console\." src/frontend/src/lib/stores/version.svelte.ts
+  - |
+    jq -e '.footer.version == "Version {version}" and .footer.versionLoadFailed' src/frontend/src/lib/i18n/de.json && jq -e '.footer.version == "Version {version}" and .footer.versionLoadFailed' src/frontend/src/lib/i18n/en.json
+  - |
+    python3 - <<'PY'
+    import json, pathlib, sys
+    cats = {p.stem: json.loads(p.read_text())
+            for p in pathlib.Path('src/frontend/src/lib/i18n').glob('*.json')}
+    def flat(o, p=''):
+        s = set()
+        for k, v in o.items():
+            n = f'{p}.{k}' if p else k
+            s |= flat(v, n) if isinstance(v, dict) else {n}
+        return s
+    keys = {l: flat(d) for l, d in cats.items()}
+    ref = set().union(*keys.values())
+    bad = {l: sorted(ref - k) for l, k in keys.items() if ref - k}
+    new = {'footer.version', 'footer.versionLoadFailed'}
+    absent = {l: sorted(new - k) for l, k in keys.items() if new - k}
+    print('missing keys:', bad or 'none', '| new keys absent:', absent or 'none')
+    sys.exit(1 if bad or absent else 0)
+    PY
+  - |
+    grep -q "expectVersionError" src/frontend/e2e/pages/AppFooter.ts && grep -q "expectVersionError" src/frontend/e2e/app-version.test.ts
+  - |
+    grep -q 'data-testid="app-footer.version"' src/frontend/src/lib/components/AppFooter.svelte && grep -q "ErrorBanner" src/frontend/src/lib/components/AppFooter.svelte
+  - |
+    grep -q "app-footer.version" src/frontend/e2e/pages/AppFooter.ts && test -f src/frontend/e2e/app-version.test.ts && grep -q "from './pages'" src/frontend/e2e/app-version.test.ts && ! grep -q "1.0.2-SNAPSHOT" src/frontend/e2e/app-version.test.ts
+  - |
+    grep -q "task-227" src/frontend/CLAUDE.md && grep -q "/api/system/version" src/backend/CLAUDE.md
+  - |
+    ./gradlew :backend:implementation:test --tests "io.pythia.rest.SystemSettingsResourceIT"
+  - |
+    ./gradlew :frontend:check
+  - |
+    ./gradlew build
+
+outputs:
+  - created: src/backend/implementation/src/main/kotlin/io/pythia/rest/dto/ApplicationVersionDto.kt
+  - modified: src/backend/implementation/src/main/kotlin/io/pythia/rest/SystemSettingsResource.kt
+  - modified: src/backend/implementation/src/test/kotlin/io/pythia/rest/SystemSettingsResourceIT.kt
+  - modified (only if the backend test reads `unversioned`): src/backend/implementation/build.gradle.kts
+  - modified: src/frontend/src/lib/api/openapi.json
+  - modified: src/frontend/src/lib/api/schema.d.ts
+  - modified: src/frontend/src/lib/api/system.ts
+  - created: src/frontend/src/lib/stores/version.svelte.ts
+  - modified: src/frontend/src/lib/i18n/de.json
+  - modified: src/frontend/src/lib/i18n/en.json
+  - modified: src/frontend/src/lib/components/AppFooter.svelte
+  - modified: src/frontend/e2e/pages/AppFooter.ts
+  - created: src/frontend/e2e/app-version.test.ts
+  - modified: src/frontend/CLAUDE.md
+  - modified: src/backend/CLAUDE.md

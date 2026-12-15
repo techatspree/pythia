@@ -1,6 +1,7 @@
 package io.pythia.rest
 
 import io.pythia.auth.CurrentUserProvider
+import io.pythia.rest.dto.ApplicationVersionDto
 import io.pythia.rest.dto.EffortDriverDto
 import io.pythia.rest.dto.SystemSettingsDto
 import io.pythia.rest.dto.SystemSettingsHoursPerDayDto
@@ -8,6 +9,7 @@ import io.pythia.rest.dto.SystemSettingsMcpDto
 import io.pythia.rest.dto.SystemSettingsUpdateDto
 import io.pythia.service.SystemSettingsService
 import io.quarkus.logging.Log
+import io.quarkus.security.Authenticated
 import jakarta.annotation.security.PermitAll
 import jakarta.annotation.security.RolesAllowed
 import jakarta.enterprise.context.ApplicationScoped
@@ -19,6 +21,7 @@ import jakarta.ws.rs.Path
 import jakarta.ws.rs.Produces
 import jakarta.ws.rs.core.MediaType
 import jakarta.ws.rs.core.Response
+import org.eclipse.microprofile.config.inject.ConfigProperty
 import org.eclipse.microprofile.openapi.annotations.Operation
 import org.eclipse.microprofile.openapi.annotations.enums.SchemaType
 import org.eclipse.microprofile.openapi.annotations.media.Content
@@ -38,6 +41,10 @@ import org.jboss.resteasy.reactive.multipart.FileUpload
 // would leave the login screen unbranded. They expose only public branding.
 // Every WRITE is ADMIN — an uploaded stylesheet can overlay or spoof UI, so
 // these must never be widened to ESTIMATOR.
+//
+// The running version (task-227) is NOT one of the public reads: it is not
+// branding, and version information is deliberately not published to
+// anonymous visitors. Any signed-in user may read it.
 @ApplicationScoped
 @Path("/api/system")
 @Tag(name = "System", description = "Per-installation settings: name, standard effort drivers, custom CSS")
@@ -46,7 +53,9 @@ import org.jboss.resteasy.reactive.multipart.FileUpload
 @Suppress("TooManyFunctions")
 class SystemSettingsResource(
     private val systemSettingsService: SystemSettingsService,
-    private val currentUserProvider: CurrentUserProvider
+    private val currentUserProvider: CurrentUserProvider,
+    @param:ConfigProperty(name = "quarkus.application.version", defaultValue = "unversioned")
+    private val applicationVersion: String
 ) {
 
     @GET
@@ -171,6 +180,21 @@ class SystemSettingsResource(
         Log.info("MCP interface $state by ${currentUserProvider.get().subjectId}")
         systemSettingsService.updateMcpEnabled(body.enabled)
         return Response.noContent().build()
+    }
+
+    @GET
+    @Path("/version")
+    @Produces(MediaType.APPLICATION_JSON)
+    @Authenticated
+    @Operation(summary = "The running application's version (signed-in users)")
+    @APIResponse(
+        responseCode = "200",
+        content = [Content(schema = Schema(implementation = ApplicationVersionDto::class))]
+    )
+    @APIResponse(responseCode = "401", description = "Not signed in")
+    fun getApplicationVersion(): ApplicationVersionDto {
+        Log.debug("Application version requested: $applicationVersion")
+        return ApplicationVersionDto(applicationVersion)
     }
 
     private fun toDto(): SystemSettingsDto {
