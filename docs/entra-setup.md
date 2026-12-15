@@ -86,6 +86,14 @@ Two app registrations under the same Entra tenant:
    and groups* page. task-008's manual verification checklist
    requires one VIEWER, one ESTIMATOR, and one ADMIN test user.
 
+   **Roles are not hierarchical.** `ADMIN` does not imply `ESTIMATOR`, and
+   neither implies `VIEWER`: the backend grants exactly the values in the
+   token's `roles` claim. Most read endpoints require `VIEWER`, so a user
+   assigned only `ADMIN` logs in, sees "ADMIN" in the UI, and still gets
+   403 on the project list. Give each user every role they need as a
+   separate assignment, e.g. an administrator `VIEWER` + `ESTIMATOR` +
+   `ADMIN` (as the dev user `dev-admin` has).
+
 4. Record three identifiers in a secure place (NEVER commit):
    - `ENTRA_TENANT_ID` — the tenant GUID.
    - `ENTRA_API_CLIENT_ID` — `estimation-api`'s Application (client) ID.
@@ -393,6 +401,13 @@ Common failures seen during setup:
   token is not available".** The proxy stripped it — confirm nginx forwards
   `Authorization` (it does by default; the frontend `nginx.conf` does not
   clear it).
+
+- **Authenticated, the UI shows the user's roles, but pages fail with 403
+  ("You are not authorized to perform this action").** The user lacks a role
+  the endpoint requires — usually `VIEWER`, because roles are not
+  hierarchical (see step 3 of the tenant setup). The backend logs the path:
+  `Access denied (403) for <path>`. Add the missing assignment and
+  re-acquire the token.
 
 - **Authenticated but every write returns 403, or the UI shows no roles.**
   The role `value` on the `estimation-api` app registration doesn't exactly
