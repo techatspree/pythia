@@ -1,5 +1,7 @@
 import { test, expect, type Page } from '@playwright/test';
+import { catalogText } from './helpers';
 import {
+	ErrorBanner,
 	UndoConflictDialog,
 	UndoHistoryPanel,
 	UndoToolbar,
@@ -52,6 +54,23 @@ async function populateDraft(page: Page, estimationId: string) {
 		}
 	});
 	expect(res.status(), `PUT draft failed: ${await res.text()}`).toBe(200);
+}
+
+/** Mocks an HTTP 500 and returns the complete translated sentence it must show. */
+async function mockFailure(
+	page: Page,
+	kind: 'undo' | 'redo',
+	key: 'history.undoFailed' | 'history.redoFailed'
+): Promise<string> {
+	await page.route(`**/api/estimations/*/versions/draft/${kind}`, (route) =>
+		route.fulfill({
+			status: 500,
+			contentType: 'application/json',
+			body: JSON.stringify({ message: 'Internal English detail', status: 500 })
+		})
+	);
+	const reason = catalogText('apiError.requestFailed').replace('{status}', '500');
+	return catalogText(key).replace('{message}', reason);
 }
 
 test('undo/redo revert and re-apply a grid edit via keyboard', async ({ page }) => {
@@ -218,4 +237,68 @@ test('undo conflict opens the dialog; reload adopts the other user value', async
 	await conflictDialog.reload();
 	await conflictDialog.expectHidden();
 	await expect(cell).toHaveValue('5');
+});
+
+test('a failed undo (HTTP 500) shows the translated message and keeps the edit', async ({ page }) => {
+	const projectId = await createProject(page);
+	const estimationId = await createEstimation(page, projectId);
+	const versionNumber = await createDraft(page, estimationId);
+	await populateDraft(page, estimationId);
+
+	const editor = new VersionEditorPage(page);
+	const toolbar = new UndoToolbar(page);
+
+	await editor.gotoDraft(estimationId, versionNumber);
+
+	const cell = editor.cell('0-0-1');
+	await expect(cell).toHaveValue('2');
+
+	await cell.fill('9');
+	await page.waitForTimeout(1500); // debounce + PUT + history refresh
+	await page.waitForLoadState('networkidle');
+	await expect(cell).toHaveValue('9');
+
+	await expect(toolbar.undoButton).toBeEnabled();
+	const message = await mockFailure(page, 'undo', 'history.undoFailed');
+	await toolbar.undo();
+
+	await new ErrorBanner(page).expectMessage(message);
+	await expect(cell).toHaveValue('9');
+	await expect(toolbar.undoButton).toBeEnabled();
+});
+
+test('a failed redo (HTTP 500) shows the translated message and keeps the value', async ({ page }) => {
+	const projectId = await createProject(page);
+	const estimationId = await createEstimation(page, projectId);
+	const versionNumber = await createDraft(page, estimationId);
+	await populateDraft(page, estimationId);
+
+	const editor = new VersionEditorPage(page);
+	const toolbar = new UndoToolbar(page);
+
+	await editor.gotoDraft(estimationId, versionNumber);
+
+	const cell = editor.cell('0-0-1');
+	await expect(cell).toHaveValue('2');
+
+	await cell.fill('9');
+	await page.waitForTimeout(1500); // debounce + PUT + history refresh
+	await page.waitForLoadState('networkidle');
+	await expect(cell).toHaveValue('9');
+
+	await expect(toolbar.undoButton).toBeEnabled();
+	const undoResp = page.waitForResponse(
+		(r) => r.url().includes('/versions/draft/undo') && r.request().method() === 'POST'
+	);
+	await toolbar.undo();
+	await undoResp;
+	await expect(cell).toHaveValue('2');
+	await expect(toolbar.redoButton).toBeEnabled();
+
+	const message = await mockFailure(page, 'redo', 'history.redoFailed');
+	await toolbar.redo();
+
+	await new ErrorBanner(page).expectMessage(message);
+	await expect(cell).toHaveValue('2');
+	await expect(toolbar.redoButton).toBeEnabled();
 });

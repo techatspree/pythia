@@ -1,5 +1,6 @@
 import { test, expect, type APIRequestContext } from '@playwright/test';
 import { catalogText } from './helpers';
+import { ErrorBanner } from './pages';
 
 const API = 'http://localhost:8090';
 const LOCAL = 'http://localhost:5173';
@@ -229,6 +230,41 @@ test('a terminal ticket failure marks the room disconnected', async ({ browser }
 		// as transient.
 		await page.waitForTimeout(6_000);
 		expect(calls, 'a 404 is permanent and must not be retried').toBe(1);
+	} finally {
+		await ctx.close();
+	}
+});
+
+test('a socket error frame shows the translated message and the room reconnects', async ({
+	browser
+}) => {
+	const ctx = await browser.newContext({
+		baseURL: LOCAL,
+		storageState: seed('dev-admin')
+	});
+	const page = await ctx.newPage();
+	try {
+		const sessionId = await setUp(page.request);
+		// Only the first socket is mocked: the message promises that the connection
+		// is restored automatically, so the reconnect must reach the real server.
+		let sockets = 0;
+		await page.routeWebSocket(/\/ws\/sessions\//, async (ws) => {
+			sockets += 1;
+			if (sockets > 1) {
+				ws.connectToServer();
+				return;
+			}
+			ws.send(JSON.stringify({ type: 'error', message: 'Invalid or expired ticket' }));
+			await ws.close({ code: 1008, reason: 'Invalid or expired ticket' });
+		});
+
+		await page.goto(`/sessions/${sessionId}`);
+		await new ErrorBanner(page).expectMessage(catalogText('session.socket.error'));
+
+		// The mocked socket counts as connected for a moment too, so wait for the
+		// second one before looking at the indicator.
+		await expect.poll(() => sockets).toBeGreaterThanOrEqual(2);
+		await expect(page.getByTestId('session-connection')).toHaveAttribute('data-connected', 'true');
 	} finally {
 		await ctx.close();
 	}

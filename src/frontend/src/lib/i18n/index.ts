@@ -17,10 +17,11 @@ init({
 /**
  * Switch the active UI language. Takes the domain's canonical `SupportedLanguage`
  * (task-111/task-123 — the one enum both sides share) and drives svelte-i18n's
- * `locale` store off its ISO `code`.
+ * `locale` store off its ISO `code`. Catalogs load lazily: the language is active
+ * only once the returned promise resolves.
  */
-export function setUserLanguage(lang: SupportedLanguage): void {
-	locale.set(lang.code);
+export async function setUserLanguage(lang: SupportedLanguage): Promise<void> {
+	await locale.set(lang.code);
 }
 
 export { waitLocale };

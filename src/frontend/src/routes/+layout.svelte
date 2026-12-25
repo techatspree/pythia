@@ -33,16 +33,21 @@
 	// Initialise the active locale from the user's persisted preference once the
 	// account resolves (task-125). Maps the ISO code to the domain enum; falls
 	// back to DE (dev accounts carry no backend language).
-	function applyAccountLanguage(acc: AuthAccount | null) {
+	//
+	// Awaited BEFORE `account` is set (task-228): the account renders components
+	// that load data, and a store resolves its error text once, through get(_).
+	// A failure before the catalog is active would stay in the previous language.
+	async function applyAccountLanguage(acc: AuthAccount | null) {
 		const code = acc?.language ?? 'de';
 		const lang = SupportedLanguage.values().find((v) => v.code === code) ?? SupportedLanguage.DE;
-		setUserLanguage(lang);
+		await setUserLanguage(lang);
 	}
 
 	async function refresh() {
 		if (provider === null) return;
-		account = await provider.loadAccount();
-		applyAccountLanguage(account);
+		const loaded = await provider.loadAccount();
+		await applyAccountLanguage(loaded);
+		account = loaded;
 	}
 
 	onMount(async () => {
@@ -62,8 +67,9 @@
 			// for Entra from GET /api/auth/me (roles from the backend), for dev
 			// client-side. Runs client-side only (ssr is disabled for this layout).
 			await provider.init();
-			account = await provider.loadAccount();
-			applyAccountLanguage(account);
+			const loaded = await provider.loadAccount();
+			await applyAccountLanguage(loaded);
+			account = loaded;
 		} catch (e) {
 			log.error('loadAccount failed:', e);
 			const message = e instanceof Error ? e.message : String(e);

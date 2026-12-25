@@ -3,8 +3,8 @@ phase: phase-16
 title: e2e tests for failed undo/redo and a socket error frame
 depends_on: [task-226]
 description: |
-  task-226 replaces these English error texts with catalog texts, but plans no
-  e2e test for them:
+  task-226 (done) replaced these English error texts with catalog texts, but
+  added no e2e test for them:
 
   - `UndoStore` (`src/frontend/src/lib/stores/undo.svelte.ts`): a non-409
     failure of `POST /api/estimations/{id}/versions/draft/undo` shows
@@ -24,8 +24,8 @@ description: |
 
   Two new tests in `undo.test.ts` (undo, redo) and one in
   `session-connection.test.ts`. All run in German and English,
-  because every expected text is read from the catalog. This task changes no
-  application code; if a test exposes a bug in task-226's code, report it.
+  because every expected text is read from the catalog. This task was planned
+  without application changes; see the deviation below.
 
   ## Design decisions
 
@@ -46,8 +46,23 @@ description: |
     indicator becomes connected again after the 1 s backoff.
   - The pattern must be `/\/ws\/sessions\//`, so Vite's own HMR socket is not
     intercepted.
+  - **The socket test waits for the second socket before it looks at the
+    indicator.** The mocked first socket also counts as connected for a moment,
+    so `data-connected="true"` alone does not prove a reconnect, and checking it
+    first would be a race.
 
   There is no GUI change, hence no wireframes.
+
+  ## Deviation found during implementation
+
+  The full English run exposed an existing application bug: the test "a failed
+  version load shows a banner in the footer and no version"
+  (`app-version.test.ts`) failed in 34 of 40 repeated English runs, because the
+  banner was German. The root layout set `account` before the lazily loaded
+  English catalog was active, so the footer's request could fail first and
+  `VersionStore` kept the German text. With the user's approval the fix is part
+  of this task: `setUserLanguage` returns a promise, and `+layout.svelte` awaits
+  it before setting `account`.
 
 steps:
   - |
@@ -99,8 +114,9 @@ steps:
       every later socket call `ws.connectToServer()`.
     - Open `/sessions/<id>` and expect the banner to show
       `catalogText('session.socket.error')`.
-    - Expect `session-connection` to reach `data-connected="true"` and the
-      counter to be at least 2.
+    - Then, in this order: wait for the reconnect with
+      `await expect.poll(() => sockets).toBeGreaterThanOrEqual(2)`, and only
+      after that expect `session-connection` to have `data-connected="true"`.
     - Add a short comment saying why only the first socket is mocked.
   - |
     Run both specs. First check that :8090, :5173 and :5432 are free; if not,
@@ -109,14 +125,28 @@ steps:
     `E2E_LANG=en npx playwright test e2e/undo.test.ts e2e/session-connection.test.ts`
     and the same with `E2E_LANG=de`. All tests must pass in both languages.
   - |
-    Prove that the new tests can fail, with the stack still running. Temporarily
-    set `this.error = messageOf(e)` in the `mutate` catch of
-    `src/frontend/src/lib/stores/undo.svelte.ts`, and pass
-    `msg.message ?? ''` to `onError` in the error-frame branch of
-    `src/frontend/src/lib/session/socket.ts`. Run the two specs once with
-    `E2E_LANG=de` and confirm that exactly the three new tests fail. Revert only
-    these two edits and run the specs green again. Afterwards stop only the
-    `dev.sh` this task started (SIGTERM, never `pkill`).
+    Prove that the new tests can fail, with the stack still running and
+    `E2E_LANG=de`. Make each edit temporarily, run the two specs, then revert it:
+    - **Raw texts:** set `this.error = messageOf(e)` in the `mutate` catch of
+      `src/frontend/src/lib/stores/undo.svelte.ts`, and pass `msg.message ?? ''`
+      to `onError` in the error-frame branch of
+      `src/frontend/src/lib/session/socket.ts`. Exactly the three new tests must
+      fail.
+    - **Swapped texts:** in the same `mutate` catch, swap `'history.undoFailed'`
+      and `'history.redoFailed'`. Exactly the undo and the redo test must fail.
+
+    In every case the failing line must be the banner assertion
+    (`ErrorBanner.expectMessage`). A failure anywhere else means that the edit
+    broke the application, and proves nothing about the test. After reverting
+    only these edits, `git diff --stat -- src/frontend/src` must be empty and the
+    specs green again. Afterwards stop only the `dev.sh` this task started
+    (SIGTERM, never `pkill`).
+  - |
+    `src/frontend/e2e/CLAUDE.md`: add a short section on mocking the session
+    socket with `page.routeWebSocket`: register it before `page.goto`, match
+    `/\/ws\/sessions\//` only (a broader pattern also intercepts Vite's own HMR
+    socket), and use `ws.connectToServer()` for the sockets that should be real.
+    Name `session-connection.test.ts` as the example.
   - |
     Run `./gradlew :frontend:check`.
 
@@ -128,11 +158,23 @@ validation:
   - |
     grep -q "ErrorBanner" src/frontend/e2e/undo.test.ts && grep -q "from './pages'" src/frontend/e2e/session-connection.test.ts
   - |
-    # the deliberate failure is reverted
+    grep -q "expect.poll" src/frontend/e2e/session-connection.test.ts
+  - |
+    grep -q "routeWebSocket" src/frontend/e2e/CLAUDE.md && grep -q "connectToServer" src/frontend/e2e/CLAUDE.md
+  - |
+    # Revert check only: it already passes before the task, so it is no proof of
+    # the work. It fails if a deliberate failure was left in the code.
     grep -q "history.undoFailed" src/frontend/src/lib/stores/undo.svelte.ts && grep -q "history.redoFailed" src/frontend/src/lib/stores/undo.svelte.ts && grep -q "session.socket.error" src/frontend/src/lib/session/socket.ts && ! grep -q "onError(msg.message" src/frontend/src/lib/session/socket.ts
+  - |
+    # the language is active before the account is set
+    grep -q "await locale.set" src/frontend/src/lib/i18n/index.ts && test "$(grep -A1 "await applyAccountLanguage(loaded)" src/frontend/src/routes/+layout.svelte | grep -c "account = loaded")" = 2
   - |
     ./gradlew :frontend:check
 
 outputs:
   - modified: src/frontend/e2e/undo.test.ts
   - modified: src/frontend/e2e/session-connection.test.ts
+  - modified: src/frontend/e2e/CLAUDE.md
+  - modified: src/frontend/src/lib/i18n/index.ts
+  - modified: src/frontend/src/lib/i18n/CLAUDE.md
+  - modified: src/frontend/src/routes/+layout.svelte
