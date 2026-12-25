@@ -1341,9 +1341,9 @@
       "notes": "Translate the hardcoded English authorization/status error messages in src/frontend/src/lib/api/errors.ts into the i18n catalogs"
     },
     "task-226": {
-      "status": "pending",
-      "started_at": null,
-      "completed_at": null,
+      "status": "done",
+      "started_at": "2026-12-24T16:29:38+00:00",
+      "completed_at": "2026-12-24T16:36:13+00:00",
       "notes": "Backend error messages (e.g. 'You are not authorized to perform this action.') are shown in English in the German UI; localise all error messages"
     },
     "task-227": {

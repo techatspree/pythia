@@ -10,12 +10,16 @@
   "error": {
     "title": "Something went wrong",
     "generic": "An unexpected error occurred.",
-    "backHome": "Back to start"
+    "backHome": "Back to start",
+    "notFound": "This page does not exist."
   },
   "apiError": {
     "unauthorized": "Your session has expired or you are not signed in. Please sign in again.",
     "forbidden": "You are not authorized to perform this action. Ask an administrator if you need access.",
-    "requestFailed": "The request failed (HTTP {status})."
+    "requestFailed": "The request failed (HTTP {status}).",
+    "authenticationFailed": "Authentication failed: {reason}",
+    "startupFailed": "The application could not be started: {message}",
+    "accountLoadFailed": "Your account could not be loaded."
   },
   "config": {
     "load": {
@@ -27,7 +31,11 @@
     "title": "Connection to the server lost",
     "body": "Your last change could not be saved and is lost. To avoid saving inconsistent data, the application is paused until the server is reachable again.",
     "reconnecting": "Reconnecting…",
-    "acknowledge": "I understand — my last change is lost"
+    "acknowledge": "I understand — my last change is lost",
+    "cause": {
+      "unreachable": "The backend could not be reached.",
+      "unavailable": "The backend is temporarily unavailable."
+    }
   },
   "menu": {
     "user": {
@@ -55,7 +63,8 @@
       "save": "Save",
       "saving": "Saving…",
       "offerRequired": "Offer is required",
-      "forbidden": "You are not authorized to create an estimation."
+      "forbidden": "You are not authorized to create an estimation.",
+      "createFailed": "The estimation could not be created."
     },
     "devLogin": {
       "title": "Dev login",
@@ -236,7 +245,10 @@
       "body": " has since made a newer change ({kind}, {time}). Undoing would overwrite that work and is therefore not possible.",
       "cancel": "Cancel",
       "reload": "Reload current state"
-    }
+    },
+    "loadFailed": "Could not load the undo history: {message}",
+    "undoFailed": "Could not undo: {message}",
+    "redoFailed": "Could not redo: {message}"
   },
   "version": {
     "listTitle": "Versions",
@@ -564,7 +576,8 @@
       "PHASE2": "Phase 2"
     },
     "socket": {
-      "gone": "This session is no longer available. It was deleted, or you are no longer a participant."
+      "gone": "This session is no longer available. It was deleted, or you are no longer a participant.",
+      "error": "The live connection to the session was interrupted. It is being restored automatically."
     },
     "conflict": {
       "badge": "{count, plural, one {# conflict} other {# conflicts}}",
@@ -613,7 +626,15 @@
       "mcpSave": "Save AI interface",
       "mcpSaved": "AI interface saved.",
       "mcpEndpoint": "Endpoint:",
-      "mcpAuthHint": "Clients sign in like the web UI does (the tenant's bearer token)."
+      "mcpAuthHint": "Clients sign in like the web UI does (the tenant's bearer token).",
+      "loadFailed": "The system settings could not be loaded.",
+      "saveFailed": "The system settings could not be saved.",
+      "mcpSaveFailed": "The AI interface setting could not be saved.",
+      "hoursSaveFailed": "The working hours could not be saved.",
+      "driversLoadFailed": "The standard effort drivers could not be loaded.",
+      "driversSaveFailed": "The standard effort drivers could not be saved.",
+      "cssUploadFailed": "The stylesheet could not be uploaded.",
+      "cssRemoveFailed": "The stylesheet could not be removed."
     }
   },
   "footer": {

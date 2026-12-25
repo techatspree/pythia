@@ -1,3 +1,5 @@
+import { get } from 'svelte/store';
+import { _ } from 'svelte-i18n';
 import { apiFetch } from '#lib/api/fetch.ts';
 import { assertOk } from '#lib/api/errors.ts';
 import { log } from '#lib/log.ts';
@@ -18,7 +20,7 @@ type KnownRole = (typeof KNOWN_ROLES)[number];
 export async function fetchCurrentUserAccount(): Promise<AuthAccount | null> {
 	const res = await apiFetch('/api/auth/me');
 	if (res.status === 401) return null;
-	await assertOk(res, 'Failed to load your account');
+	await assertOk(res, get(_)('apiError.accountLoadFailed'));
 	const me = (await res.json()) as CurrentUserDto;
 	const roles = (me.roles ?? [])
 		.map((r) => String(r).toUpperCase())

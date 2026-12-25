@@ -9,11 +9,6 @@
 import { get } from 'svelte/store';
 import { _ } from 'svelte-i18n';
 
-export interface ApiErrorBody {
-	message?: string;
-	status?: number;
-}
-
 /**
  * The error `assertOk` throws, carrying the HTTP status alongside the message
  * (task-169).
@@ -54,27 +49,13 @@ export function messageForStatus(status: number, fallback?: string): string {
  * Throws a meaningful `ApiError` when `res` is not ok (returns immediately when
  * it is). The status rides along on the error.
  *
- * 401 and 403 ALWAYS show the translated `messageForStatus` text and ignore the
- * body (task-225): the backend's authorization mappers send fixed English
- * machine strings that carry nothing beyond the status, so preferring them put
- * English on a German screen. For every other status a non-empty `message` from
- * the JSON error body (e.g. the undo-conflict and Merlin-structure mappers) wins,
- * otherwise `messageForStatus(res.status, fallback)`. Uses `res.clone()` so a
- * caller that still wants the body is unaffected.
+ * The response body is NEVER read or shown (task-226): the backend is
+ * English-only, so any `message` in it would put English on a German screen. The
+ * text is always `messageForStatus(res.status, fallback)`. A caller that needs
+ * structured data from an error body (e.g. the 409 undo conflict) reads it
+ * itself before calling this.
  */
 export async function assertOk(res: Response, fallback?: string): Promise<void> {
 	if (res.ok) return;
-	if (res.status === 401 || res.status === 403) {
-		throw new ApiError(messageForStatus(res.status, fallback), res.status);
-	}
-	let bodyMessage: string | null = null;
-	try {
-		const body = (await res.clone().json()) as ApiErrorBody;
-		if (typeof body?.message === 'string' && body.message.trim() !== '') {
-			bodyMessage = body.message;
-		}
-	} catch {
-		// Non-JSON error body — fall through to the status-based message.
-	}
-	throw new ApiError(bodyMessage ?? messageForStatus(res.status, fallback), res.status);
+	throw new ApiError(messageForStatus(res.status, fallback), res.status);
 }

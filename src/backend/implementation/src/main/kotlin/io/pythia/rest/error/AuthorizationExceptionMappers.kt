@@ -11,10 +11,9 @@ import jakarta.ws.rs.ext.ExceptionMapper
 import jakarta.ws.rs.ext.Provider
 
 // Small machine-readable body for authorization failures, kept for API clients.
-// The SPA does NOT display this message: for 401/403 it shows its own translated
-// text (`src/frontend/src/lib/api/errors.ts`, task-225), because these sentences
-// are fixed English strings that carry nothing beyond the status. Backend source
-// stays English-only, so the body does too.
+// The SPA never displays ANY response body, whatever the status (task-226): it
+// always shows its own translated text (`src/frontend/src/lib/api/errors.ts`).
+// Backend source stays English-only, so the body does too.
 data class ApiError(val message: String, val status: Int)
 
 // @RolesAllowed denials throw io.quarkus.security.ForbiddenException (403); a

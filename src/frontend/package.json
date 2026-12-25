@@ -17,6 +17,7 @@
     "gen:screenshots": "node scripts/capture-screenshots.mjs",
     "test:e2e": "playwright test",
     "lint": "eslint .",
+    "lint:src": "eslint src",
     "lint:e2e": "eslint e2e playwright.config.ts",
     "lint:openapi": "REDOCLY_TELEMETRY=off REDOCLY_SUPPRESS_UPDATE_NOTICE=true redocly lint --config redocly-lint.yaml src/lib/api/openapi.json",
     "lint:report": "node -e \"require('fs').mkdirSync('reports',{recursive:true})\" && (eslint . -f json -o reports/eslint.json || true) && (eslint . -f html -o reports/eslint.html || true)"

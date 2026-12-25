@@ -1,6 +1,7 @@
 <script lang="ts">
 	import '../app.css';
 	import { onMount } from 'svelte';
+	import { _ } from 'svelte-i18n';
 	import logo from '#lib/assets/logo.svg';
 	import RequireAuth from '#lib/auth/RequireAuth.svelte';
 	import AppHeader from '#lib/components/AppHeader.svelte';
@@ -65,7 +66,8 @@
 			applyAccountLanguage(account);
 		} catch (e) {
 			log.error('loadAccount failed:', e);
-			initError = e instanceof Error ? e.message : String(e);
+			const message = e instanceof Error ? e.message : String(e);
+			initError = $_('apiError.startupFailed', { values: { message } });
 		} finally {
 			ready = true;
 		}

@@ -15,21 +15,26 @@ import { log } from '#lib/log.ts';
 
 const HEARTBEAT_INTERVAL_MS = 3000;
 
+// Why the connection counts as lost: `unreachable` = the request failed or timed
+// out, `unavailable` = 502/503/504. A cause, not a sentence (task-226): the dialog
+// renders `connection.cause.<cause>` from the catalogs.
+export type ConnectionLossCause = 'unreachable' | 'unavailable';
+
 class ConnectionStore {
 	blocked = $state(false);
 	backendAlive = $state(false);
-	message = $state('');
+	cause = $state<ConnectionLossCause | null>(null);
 
 	private heartbeat: ReturnType<typeof setInterval> | undefined;
 
 	// Idempotent: the first failure wins. Subsequent failures (e.g. a retrying
 	// autosave) must not reset the state or restart the heartbeat.
-	reportLost(message: string): void {
+	reportLost(cause: ConnectionLossCause): void {
 		if (this.blocked) return;
 		this.blocked = true;
 		this.backendAlive = false;
-		this.message = message;
-		log.error('Backend connection lost:', message);
+		this.cause = cause;
+		log.error('Backend connection lost:', cause);
 		this.startHeartbeat();
 	}
 
@@ -61,6 +66,7 @@ class ConnectionStore {
 	acknowledge(): void {
 		this.stopHeartbeat();
 		this.blocked = false;
+		this.cause = null;
 		// Full reload (NOT refreshAll): discards the unsaved editor state and
 		// re-hydrates from the backend's last-saved version.
 		window.location.reload();

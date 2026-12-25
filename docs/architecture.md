@@ -163,8 +163,9 @@ build: `imageBuild`). The frontend uses the Gradle Node plugin
 Node.js version: `nodeVersion` in the root `gradle.properties`, shared with the
 Kotlin/JS toolchain of `:domain` (task-197), which would otherwise download its
 own newer Node — whose Yarn 1 then prints a `DEP0169` warning on every build. detekt (Kotlin) and ESLint
-(TS/Svelte/HTML) run as Gradle tasks with informational reports, except the
-`e2e/` subset of ESLint, which `lintE2e` enforces (task-191).
+(TS/Svelte/HTML) run as Gradle tasks with informational reports, except ESLint
+over the frontend's `src/` and `e2e/`, which `lintSrc` (task-226) and `lintE2e`
+(task-191) enforce.
 
 This replaced an earlier hybrid where a top-level Maven reactor delegated the
 KMP module to Gradle via `exec-maven-plugin` ("Maven outside, Gradle inside").

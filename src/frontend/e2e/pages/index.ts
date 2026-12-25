@@ -3,6 +3,7 @@ export { AppFooter } from './AppFooter';
 export { BucketEditor } from './BucketEditor';
 export { ChangeOwnerDialog } from './ChangeOwnerDialog';
 export { ComparePage } from './ComparePage';
+export { ConnectionLostDialog } from './ConnectionLostDialog';
 export { CreateEstimationDialog } from './CreateEstimationDialog';
 export { CreateProjectDialog } from './CreateProjectDialog';
 export { DevLoginDialog } from './DevLoginDialog';

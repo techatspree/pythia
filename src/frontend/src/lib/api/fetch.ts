@@ -1,3 +1,5 @@
+import { get } from 'svelte/store';
+import { _ } from 'svelte-i18n';
 import { getAuthProvider } from '#lib/auth/index.ts';
 import { log } from '#lib/log.ts';
 import { connection } from '#lib/stores/connection.svelte.ts';
@@ -24,7 +26,7 @@ export async function apiFetch(input: string, init: RequestInit = {}): Promise<R
 		// per the error-surfacing rule.
 		const reason = e instanceof Error ? e.message : String(e);
 		log.error('Authorization failed; request not sent:', e);
-		throw new Error(`Authentication failed: ${reason}`, { cause: e });
+		throw new Error(get(_)('apiError.authenticationFailed', { values: { reason } }), { cause: e });
 	}
 	// A null header is "no credentials available" (not signed in), NOT a failure:
 	// the request goes out anonymous and the backend 401 drives the sign-in message.
@@ -45,10 +47,11 @@ export async function apiFetch(input: string, init: RequestInit = {}): Promise<R
 	try {
 		res = await fetch(input, { ...init, headers, signal: controller.signal });
 	} catch (e) {
-		if (callerSignal?.aborted !== true) {
-			connection.reportLost('The backend could not be reached.');
-		}
-		throw e;
+		if (callerSignal?.aborted) throw e;
+		connection.reportLost('unreachable');
+		// Callers show `e.message`, so throw a translated text rather than the
+		// browser's own "Failed to fetch" (task-226); the original is the cause.
+		throw new Error(get(_)('connection.cause.unreachable'), { cause: e });
 	} finally {
 		clearTimeout(timer);
 	}
@@ -57,7 +60,7 @@ export async function apiFetch(input: string, init: RequestInit = {}): Promise<R
 	// behind the proxy — a connection loss, unlike an ordinary 4xx/5xx business
 	// error (those keep the non-blocking ErrorBanner path via assertOk).
 	if (res.status === 502 || res.status === 503 || res.status === 504) {
-		connection.reportLost('The backend is temporarily unavailable.');
+		connection.reportLost('unavailable');
 	}
 	return res;
 }

@@ -3,6 +3,7 @@
 	import Button from '#lib/ui/Button.svelte';
 	import { _ } from 'svelte-i18n';
 	import ErrorBanner from '#lib/components/ErrorBanner.svelte';
+	import { ApiError, assertOk } from '#lib/api/errors.ts';
 	import { apiFetch } from '#lib/api/fetch.ts';
 	import { log } from '#lib/log.ts';
 	import { availableMethods } from '#lib/methods/registry.ts';
@@ -45,25 +46,7 @@
 					method
 				})
 			});
-			if (!res.ok) {
-				let message = res.statusText;
-				try {
-					const body = await res.json();
-					if (body && typeof body.message === 'string') message = body.message;
-				} catch {
-					/* non-JSON error body — keep statusText */
-				}
-				if (res.status === 403) {
-					message = $_('dialog.createEstimation.forbidden');
-				}
-				log.error(
-					'CreateEstimationDialog: create failed with status',
-					res.status,
-					message
-				);
-				bannerMessage = message;
-				return;
-			}
+			await assertOk(res, $_('dialog.createEstimation.createFailed'));
 			const created = (await res.json()) as EstimationSummaryDto;
 			offer = '';
 			description = '';
@@ -71,9 +54,13 @@
 			open = false;
 			oncreated(created);
 		} catch (e: unknown) {
-			const message = e instanceof Error ? e.message : String(e);
-			log.error('CreateEstimationDialog: network error', message);
-			bannerMessage = message;
+			const status = e instanceof ApiError ? e.status : null;
+			log.error('CreateEstimationDialog: create failed with status', status, e);
+			if (status === 403) {
+				bannerMessage = $_('dialog.createEstimation.forbidden');
+			} else {
+				bannerMessage = e instanceof Error ? e.message : String(e);
+			}
 		} finally {
 			loading = false;
 		}

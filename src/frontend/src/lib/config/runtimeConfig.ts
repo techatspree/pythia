@@ -36,8 +36,8 @@ const KNOWN_PROVIDERS: readonly string[] = ['dev', 'entra', 'keycloak'];
 
 let cached: RuntimeConfig | null = null;
 
-// Resolve the message BEFORE throwing. `+error.svelte` renders
-// `page.error?.message` VERBATIM, so a raw English `throw new Error(...)` would
+// Resolve the message BEFORE throwing. The root `+layout.ts` catches it and
+// `+layout.svelte` renders it VERBATIM, so a raw English `throw new Error(...)` would
 // put untranslated text on screen while the catalog keys sat unused. `get(_)`
 // is the module-context form of `$_(...)`; it is safe here because
 // `+layout.ts` awaits `waitLocale()` before `loadRuntimeConfig()`.

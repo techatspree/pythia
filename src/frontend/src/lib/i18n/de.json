@@ -10,12 +10,16 @@
   "error": {
     "title": "Etwas ist schiefgelaufen",
     "generic": "Ein unerwarteter Fehler ist aufgetreten.",
-    "backHome": "Zurück zum Start"
+    "backHome": "Zurück zum Start",
+    "notFound": "Diese Seite gibt es nicht."
   },
   "apiError": {
     "unauthorized": "Ihre Sitzung ist abgelaufen oder Sie sind nicht angemeldet. Bitte melden Sie sich erneut an.",
     "forbidden": "Sie sind für diese Aktion nicht berechtigt. Wenden Sie sich an eine Administratorin oder einen Administrator, wenn Sie Zugriff benötigen.",
-    "requestFailed": "Die Anfrage ist fehlgeschlagen (HTTP {status})."
+    "requestFailed": "Die Anfrage ist fehlgeschlagen (HTTP {status}).",
+    "authenticationFailed": "Die Anmeldung ist fehlgeschlagen: {reason}",
+    "startupFailed": "Die Anwendung konnte nicht gestartet werden: {message}",
+    "accountLoadFailed": "Ihr Benutzerkonto konnte nicht geladen werden."
   },
   "config": {
     "load": {
@@ -27,7 +31,11 @@
     "title": "Verbindung zum Server verloren",
     "body": "Ihre letzte Änderung konnte nicht gespeichert werden und ist verloren. Um das Speichern inkonsistenter Daten zu vermeiden, ist die Anwendung angehalten, bis der Server wieder erreichbar ist.",
     "reconnecting": "Verbindung wird wiederhergestellt…",
-    "acknowledge": "Verstanden — meine letzte Änderung ist verloren"
+    "acknowledge": "Verstanden — meine letzte Änderung ist verloren",
+    "cause": {
+      "unreachable": "Der Server ist nicht erreichbar.",
+      "unavailable": "Der Server ist vorübergehend nicht verfügbar."
+    }
   },
   "menu": {
     "user": {
@@ -55,7 +63,8 @@
       "save": "Speichern",
       "saving": "Speichern…",
       "offerRequired": "Angebot ist erforderlich",
-      "forbidden": "Sie sind nicht berechtigt, eine Kalkulation anzulegen."
+      "forbidden": "Sie sind nicht berechtigt, eine Kalkulation anzulegen.",
+      "createFailed": "Die Kalkulation konnte nicht angelegt werden."
     },
     "devLogin": {
       "title": "Dev-Anmeldung",
@@ -236,7 +245,10 @@
       "body": " hat zwischenzeitlich eine neuere Änderung ({kind}, {time}) vorgenommen. Ihr Rückgängigmachen würde diese Arbeit überschreiben und ist daher nicht möglich.",
       "cancel": "Abbrechen",
       "reload": "Aktuellen Stand neu laden"
-    }
+    },
+    "loadFailed": "Der Änderungsverlauf konnte nicht geladen werden: {message}",
+    "undoFailed": "Die Änderung konnte nicht rückgängig gemacht werden: {message}",
+    "redoFailed": "Die Änderung konnte nicht wiederhergestellt werden: {message}"
   },
   "version": {
     "listTitle": "Versionen",
@@ -564,7 +576,8 @@
       "PHASE2": "Phase 2"
     },
     "socket": {
-      "gone": "Diese Sitzung ist nicht mehr verfügbar. Sie wurde gelöscht, oder Sie nehmen nicht mehr an ihr teil."
+      "gone": "Diese Sitzung ist nicht mehr verfügbar. Sie wurde gelöscht, oder Sie nehmen nicht mehr an ihr teil.",
+      "error": "Die Live-Verbindung zur Sitzung wurde unterbrochen. Sie wird automatisch wiederhergestellt."
     },
     "conflict": {
       "badge": "{count, plural, one {# Konflikt} other {# Konflikte}}",
@@ -613,7 +626,15 @@
       "mcpSave": "KI-Schnittstelle speichern",
       "mcpSaved": "KI-Schnittstelle gespeichert.",
       "mcpEndpoint": "Endpunkt:",
-      "mcpAuthHint": "Clients melden sich wie die Weboberfläche an (Bearer-Token des Mandanten)."
+      "mcpAuthHint": "Clients melden sich wie die Weboberfläche an (Bearer-Token des Mandanten).",
+      "loadFailed": "Die Systemeinstellungen konnten nicht geladen werden.",
+      "saveFailed": "Die Systemeinstellungen konnten nicht gespeichert werden.",
+      "mcpSaveFailed": "Die Einstellung der KI-Schnittstelle konnte nicht gespeichert werden.",
+      "hoursSaveFailed": "Die Arbeitszeit konnte nicht gespeichert werden.",
+      "driversLoadFailed": "Die Standard-Aufwandstreiber konnten nicht geladen werden.",
+      "driversSaveFailed": "Die Standard-Aufwandstreiber konnten nicht gespeichert werden.",
+      "cssUploadFailed": "Das Stylesheet konnte nicht hochgeladen werden.",
+      "cssRemoveFailed": "Das Stylesheet konnte nicht entfernt werden."
     }
   },
   "footer": {

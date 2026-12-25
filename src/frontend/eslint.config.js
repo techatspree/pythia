@@ -20,6 +20,22 @@ const TRANSLATABLE_ATTR_SELECTOR = String.raw`/\[(title|placeholder|aria-label|a
 const TRANSLATABLE_ATTR_NAME = String.raw`/^(aria-label|title|placeholder|alt)$/`;
 const TREETABLE_LABEL = String.raw`/^(Children|Root nodes|Collapse|Expand)$/`;
 
+// Untranslated error text ban (task-226): a string or template literal that goes
+// straight to the user as an error message. `raw` starts with a quote for
+// strings only, so `bannerMessage = null` stays legal. Known limits: it cannot
+// see `bannerMessage = e.message`, `throw new Error('…')` or a literal inside a
+// ternary. Enforced by the blocking `lintSrc` Gradle task.
+const LITERAL_TEXT = String.raw`:matches(Literal[raw=/^['"]/], TemplateLiteral)`;
+const UNTRANSLATED_MESSAGE =
+	"Error texts shown to the user come from the i18n catalogs: use $_('key') or get(_)('key'), see src/lib/i18n/CLAUDE.md.";
+const untranslatedMessageBans = [
+	`CallExpression[callee.name=/^(assertOk|messageForStatus)$/] > ${LITERAL_TEXT}`,
+	`CallExpression[callee.name='onError'] > ${LITERAL_TEXT}`,
+	`CallExpression[callee.name='onError'] > LogicalExpression > ${LITERAL_TEXT}`,
+	`AssignmentExpression[left.property.name=/^(error|bannerMessage|errorMessage)$/] > ${LITERAL_TEXT}`,
+	`AssignmentExpression[left.name=/^(error|bannerMessage|errorMessage)$/] > ${LITERAL_TEXT}`
+].map((selector) => ({ selector, message: UNTRANSLATED_MESSAGE }));
+
 export default [
 	{
 		ignores: [
@@ -102,16 +118,18 @@ export default [
 					selector: "CallExpression[callee.name='fetch']",
 					message:
 						"Use apiFetch from '#lib/api/fetch.ts' (it attaches the Authorization header) instead of raw fetch."
-				}
+				},
+				...untranslatedMessageBans
 			]
 		}
 	},
 
 	{
-		// The one legitimate raw-fetch site: apiFetch wraps the real `fetch`.
+		// The one legitimate raw-fetch site: apiFetch wraps the real `fetch`. Flat
+		// config replaces a rule's options, so the other bans are repeated here.
 		files: ['src/lib/api/fetch.ts'],
 		rules: {
-			'no-restricted-syntax': 'off'
+			'no-restricted-syntax': ['error', ...untranslatedMessageBans]
 		}
 	},
 

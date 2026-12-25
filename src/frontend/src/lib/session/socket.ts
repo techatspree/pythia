@@ -94,7 +94,7 @@ export function connectSessionSocket(
 				onSession(msg.session);
 			} else if (msg.type === 'error') {
 				log.error('session socket error frame:', msg.message);
-				onError(msg.message ?? 'Session error');
+				onError(get(_)('session.socket.error'));
 			}
 		} catch (e) {
 			log.error('session socket: could not parse frame', e);

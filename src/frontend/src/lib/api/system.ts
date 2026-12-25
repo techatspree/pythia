@@ -17,7 +17,7 @@ const BASE = '/api/system';
 
 export async function getSystemSettings(): Promise<SystemSettingsDto> {
 	const res = await apiFetch(BASE);
-	await assertOk(res, 'Failed to load the system settings');
+	await assertOk(res, get(_)('admin.system.loadFailed'));
 	return (await res.json()) as SystemSettingsDto;
 }
 
@@ -34,7 +34,7 @@ export async function updateSystemSettings(displayName: string | null): Promise<
 		headers: { 'Content-Type': 'application/json' },
 		body: JSON.stringify({ displayName })
 	});
-	await assertOk(res, 'Failed to save the system settings');
+	await assertOk(res, get(_)('admin.system.saveFailed'));
 }
 
 /** Admin: switch the read-only MCP interface on or off (task-218). Its own endpoint, like hours-per-day. */
@@ -44,7 +44,7 @@ export async function updateMcpEnabled(enabled: boolean): Promise<void> {
 		headers: { 'Content-Type': 'application/json' },
 		body: JSON.stringify({ enabled })
 	});
-	await assertOk(res, 'Failed to save the MCP setting');
+	await assertOk(res, get(_)('admin.system.mcpSaveFailed'));
 }
 
 /** Admin: hours of a working day (task-213). Its own endpoint — see the backend DTO. */
@@ -54,12 +54,12 @@ export async function updateHoursPerDay(hoursPerDay: number): Promise<void> {
 		headers: { 'Content-Type': 'application/json' },
 		body: JSON.stringify({ hoursPerDay })
 	});
-	await assertOk(res, 'Failed to save the hours per working day');
+	await assertOk(res, get(_)('admin.system.hoursSaveFailed'));
 }
 
 export async function getStandardDrivers(): Promise<EffortDriverDto[]> {
 	const res = await apiFetch(`${BASE}/effort-drivers`);
-	await assertOk(res, 'Failed to load the standard effort drivers');
+	await assertOk(res, get(_)('admin.system.driversLoadFailed'));
 	return (await res.json()) as EffortDriverDto[];
 }
 
@@ -71,7 +71,7 @@ export async function replaceStandardDrivers(
 		headers: { 'Content-Type': 'application/json' },
 		body: JSON.stringify(drivers)
 	});
-	await assertOk(res, 'Failed to save the standard effort drivers');
+	await assertOk(res, get(_)('admin.system.driversSaveFailed'));
 	return (await res.json()) as EffortDriverDto[];
 }
 
@@ -79,10 +79,10 @@ export async function uploadSystemCss(file: File): Promise<void> {
 	const form = new FormData();
 	form.append('file', file);
 	const res = await apiFetch(`${BASE}/css`, { method: 'PUT', body: form });
-	await assertOk(res, 'Failed to upload the stylesheet');
+	await assertOk(res, get(_)('admin.system.cssUploadFailed'));
 }
 
 export async function deleteSystemCss(): Promise<void> {
 	const res = await apiFetch(`${BASE}/css`, { method: 'DELETE' });
-	await assertOk(res, 'Failed to remove the stylesheet');
+	await assertOk(res, get(_)('admin.system.cssRemoveFailed'));
 }

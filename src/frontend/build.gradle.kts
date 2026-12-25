@@ -110,8 +110,8 @@ val npmCheck = tasks.register<NpmTask>("npmCheck") {
 }
 
 // Static analysis: ESLint over ts/svelte/html. `lint:report` always exits 0,
-// so the build stays green regardless of findings (informational). The e2e
-// subset is the exception: `lintE2e` below runs it again and FAILS the build.
+// so the report alone never fails the build. `lintSrc` and `lintE2e` below run
+// ESLint again over `src/` and `e2e/` and DO fail it.
 val npmLintReport = tasks.register<NpmTask>("npmLintReport") {
     dependsOn(tasks.npmInstall)
     args.set(listOf("run", "lint:report"))
@@ -430,13 +430,20 @@ val checkDesignTokens = tasks.register<NodeTask>("checkDesignTokens") {
 // informational and always exits 0: this one FAILS the build on any ESLint
 // finding under `e2e/`, which is what makes the translated-label ban (task-189,
 // task-191) actually enforced rather than a report entry nobody reads. It is
-// enforceable only because the e2e baseline is zero; the rest of the frontend
-// keeps the informational policy because its legacy baseline is not. Every rule
+// enforceable because the e2e baseline is zero; `lintSrc` below does the same for
+// `src/`. Every rule
 // configured for `e2e/**` is gated, not only the ban — one config, one source
 // of truth for the e2e rules.
 val lintE2e = tasks.register<NpmTask>("lintE2e") {
     dependsOn(tasks.npmInstall)
     args.set(listOf("run", "lint:e2e"))
+}
+
+// App-source lint gate (task-226), the same policy for `src/`: any ESLint error
+// FAILS the build. It is what enforces the untranslated-error-text ban.
+val lintSrc = tasks.register<NpmTask>("lintSrc") {
+    dependsOn(tasks.npmInstall)
+    args.set(listOf("run", "lint:src"))
 }
 
 // OpenAPI lint gate (task-204). BLOCKING with a zero baseline, like lintE2e and
@@ -497,7 +504,7 @@ val testOssCompliance = tasks.register<NodeTask>("testOssCompliance") {
 
 tasks.named("check") {
     dependsOn(
-        npmCheck, npmLintReport, checkDesignTokens, lintE2e, lintOpenApi, testSbomFinalize,
+        npmCheck, npmLintReport, checkDesignTokens, lintSrc, lintE2e, lintOpenApi, testSbomFinalize,
         testOssNotices, testCombineThirdPartyLicenses,
         testSbomPart, testThirdPartyLicenses, testSbomSchema, testOssCompliance, checkOssCompliance
     )

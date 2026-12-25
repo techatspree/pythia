@@ -1,5 +1,6 @@
 import { expect, test } from '@playwright/test';
-import { CreateEstimationDialog, ProjectDetailPage } from './pages';
+import { catalogText } from './helpers';
+import { CreateEstimationDialog, ErrorBanner, ProjectDetailPage } from './pages';
 
 // Creates a fresh project through the API, opens its detail page, and drives
 // the create-estimation dialog end-to-end. Uses the shared dev-admin
@@ -100,4 +101,38 @@ test('create estimation with a chosen non-default method (bucket + sampled)', as
 	});
 	expect(detail.status()).toBe(200);
 	expect((await detail.json()).method).toBe('BUCKET_SAMPLED_PERT');
+});
+
+test('a failed create (HTTP 500) shows the translated message, not the response body', async ({
+	page,
+	request
+}) => {
+	const created = await request.post('/api/projects', {
+		headers: { 'Content-Type': 'application/json', Authorization: 'Dev dev-admin' },
+		data: { name: `E2E Create Failure ${Date.now()}` }
+	});
+	expect(created.status()).toBe(201);
+	const project = await created.json();
+
+	await page.route(`**/api/projects/${project.id}/estimations`, (route) =>
+		route.request().method() === 'POST'
+			? route.fulfill({
+					status: 500,
+					contentType: 'application/json',
+					body: JSON.stringify({ message: 'Internal English detail', status: 500 })
+				})
+			: route.fallback()
+	);
+
+	const detailPage = new ProjectDetailPage(page);
+	const dialog = new CreateEstimationDialog(page);
+	const banner = new ErrorBanner(page);
+
+	await detailPage.goto(project.id);
+	await detailPage.openCreateEstimationDialog();
+	await dialog.fillOffer(`E2E-FAIL-${Date.now()}`);
+	await dialog.submit();
+
+	await banner.expectMessage(catalogText('dialog.createEstimation.createFailed'));
+	await dialog.expectVisible();
 });

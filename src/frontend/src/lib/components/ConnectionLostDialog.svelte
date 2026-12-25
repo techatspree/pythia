@@ -17,8 +17,10 @@
 	<div class="bg-white rounded-lg shadow-xl p-6 w-full max-w-md">
 		<h2 class="text-lg font-semibold text-red-700 mb-2">{$_('connection.title')}</h2>
 		<p class="text-sm text-ink-body mb-2">{$_('connection.body')}</p>
-		{#if connection.message}
-			<p class="text-xs text-ink-faint mb-4">{connection.message}</p>
+		{#if connection.cause}
+			<p data-testid="connection-lost.cause" class="text-xs text-ink-faint mb-4">
+				{$_(`connection.cause.${connection.cause}`)}
+			</p>
 		{/if}
 		{#if !connection.backendAlive}
 			<p class="text-sm text-ink-muted mb-4 flex items-center gap-2">

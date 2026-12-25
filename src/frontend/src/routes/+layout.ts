@@ -18,7 +18,7 @@ export const load = async () => {
 	//     at which an await could run first. That ordering is what lets
 	//     getRuntimeConfig() be written as "throws if not loaded".
 	//   * the locale must be ready first: a config failure throws a message that
-	//     runtimeConfig.ts resolves through get(_), and +error.svelte renders it
+	//     runtimeConfig.ts resolves through get(_), and +layout.svelte renders it
 	//     verbatim — before waitLocale() it would render as a raw dotted key.
 	// Deliberately CAUGHT, not propagated. A throw from the ROOT layout's load
 	// leaves SvelteKit with no layout to render +error.svelte inside, and the

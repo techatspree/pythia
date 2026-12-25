@@ -1,4 +1,6 @@
 import { test, expect } from '@playwright/test';
+import { catalogText } from './helpers';
+import { ConnectionLostDialog } from './pages';
 
 const LOCAL = 'http://localhost:5173';
 
@@ -19,6 +21,7 @@ test('connection loss blocks the app until the backend returns and the user ackn
 		storageState: seed('dev-admin')
 	});
 	const page = await ctx.newPage();
+	const lost = new ConnectionLostDialog(page);
 	// Match ONLY root-level backend calls (`//host/api/…`), not Vite source
 	// modules like `/src/lib/api/fetch.ts` — a `**/api/**` glob would abort those
 	// too and break the app's own JS loading.
@@ -26,25 +29,28 @@ test('connection loss blocks the app until the backend returns and the user ackn
 	try {
 		await page.goto('/projects');
 		await expect(page.getByTestId('brand-logo')).toBeVisible();
+		// The user's language is applied (it comes from GET /api/auth/me).
+		const sessionsLink = page.getByTestId('nav-sessions');
+		await expect(sessionsLink).toHaveText(catalogText('nav.sessions'));
 
 		// Simulate backend loss: abort every backend /api call (the heartbeat too).
 		await page.route(backendApi, (r) => r.abort());
 
-		// A reload re-runs the layout's loadAccount → GET /api/auth/me (via apiFetch)
-		// → aborted → the watchdog blocks the app.
-		await page.reload();
-		const dialog = page.getByRole('alertdialog');
-		await expect(dialog).toBeVisible();
-		const acknowledge = dialog.getByRole('button');
-		await expect(acknowledge).toBeDisabled();
+		// In-app navigation loads the sessions list via apiFetch → aborted → the
+		// watchdog blocks the app. Not a reload: that could not read the user's
+		// language either, and the dialog would fall back to German.
+		await sessionsLink.click();
+		await expect(lost.dialog).toBeVisible();
+		await expect(lost.cause).toHaveText(catalogText('connection.cause.unreachable'));
+		await expect(lost.acknowledgeButton).toBeDisabled();
 
 		// Backend returns: stop aborting; the ~3s heartbeat re-enables acknowledge.
 		await page.unroute(backendApi);
-		await expect(acknowledge).toBeEnabled({ timeout: 8000 });
+		await expect(lost.acknowledgeButton).toBeEnabled({ timeout: 8000 });
 
 		// Acknowledge → full reload → the block is gone.
-		await acknowledge.click();
-		await expect(page.getByRole('alertdialog')).toHaveCount(0);
+		await lost.acknowledge();
+		await expect(lost.dialog).toHaveCount(0);
 	} finally {
 		await ctx.close();
 	}

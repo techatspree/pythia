@@ -1,9 +1,11 @@
 <script lang="ts">
 	import type { Snippet } from 'svelte';
+	import { _ } from 'svelte-i18n';
 	import type { AuthAccount } from '#lib/auth/AuthProvider.ts';
 	import { getAuthProvider } from '#lib/auth/index.ts';
 	import DevLoginDialog from '#lib/components/DevLoginDialog.svelte';
 	import ErrorBanner from '#lib/components/ErrorBanner.svelte';
+	import { log } from '#lib/log.ts';
 
 	let {
 		account,
@@ -27,7 +29,9 @@
 		if (account == null && provider.name !== 'dev' && !loginStarted) {
 			loginStarted = true;
 			provider.login().catch((e) => {
-				loginError = e instanceof Error ? e.message : String(e);
+				log.error('login failed:', e);
+				const reason = e instanceof Error ? e.message : String(e);
+				loginError = $_('apiError.authenticationFailed', { values: { reason } });
 			});
 		}
 	});

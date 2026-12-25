@@ -1,3 +1,6 @@
+import { get } from 'svelte/store';
+import { _ } from 'svelte-i18n';
+import { assertOk } from '#lib/api/errors.ts';
 import { apiFetch } from '#lib/api/fetch.ts';
 import { log } from '#lib/log.ts';
 import type { components } from '#lib/api/schema.d.ts';
@@ -45,15 +48,10 @@ export class UndoStore {
 		this.loading = true;
 		try {
 			const res = await apiFetch(`/api/estimations/${this.estimationId}/versions/draft/history`);
-			if (res.ok) {
-				this.history = (await res.json()) as MutationLogEntryDto[];
-			} else {
-				this.error = `Could not load undo history:  ${res.status})`;
-				log.error('UndoStore.refresh failed:');
-			}
+			await assertOk(res);
+			this.history = (await res.json()) as MutationLogEntryDto[];
 		} catch (e) {
-			// todo: check if an exception can occur at all
-			this.error = `Could not load undo history: ${messageOf(e)}`;
+			this.error = get(_)('history.loadFailed', { values: { message: messageOf(e) } });
 			log.error('UndoStore.refresh failed:', e);
 		} finally {
 			this.loading = false;
@@ -86,13 +84,15 @@ export class UndoStore {
 				this.conflict = (await res.json()) as ConflictDetailsDto;
 				return null;
 			}
-			if (!res.ok) throw new Error(`${kind} failed (${res.status})`);
+			await assertOk(res);
 			const version = (await res.json()) as EstimationVersionDto;
 			await this.refresh();
 			this.onResult?.(version);
 			return version;
 		} catch (e) {
-			this.error = `Could not ${kind}: ${messageOf(e)}`;
+			this.error = get(_)(kind === 'undo' ? 'history.undoFailed' : 'history.redoFailed', {
+				values: { message: messageOf(e) }
+			});
 			log.error(`UndoStore.${kind} failed:`, e);
 			return null;
 		} finally {
