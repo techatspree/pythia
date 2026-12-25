@@ -1351,6 +1351,12 @@
       "started_at": "2026-12-15T15:47:14+00:00",
       "completed_at": "2026-12-15T15:53:28+00:00",
       "notes": "The app shows no version; display the running application's version (gradle.properties version=) in the footer"
+    },
+    "task-228": {
+      "status": "pending",
+      "started_at": null,
+      "completed_at": null,
+      "notes": "e2e tests for the failure texts of task-226: an undo or redo that returns HTTP 500, and a WebSocket error frame in the session room"
     }
   }
 }

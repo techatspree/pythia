@@ -1,0 +1,138 @@
+id: task-228
+phase: phase-16
+title: e2e tests for failed undo/redo and a socket error frame
+depends_on: [task-226]
+description: |
+  task-226 replaces these English error texts with catalog texts, but plans no
+  e2e test for them:
+
+  - `UndoStore` (`src/frontend/src/lib/stores/undo.svelte.ts`): a non-409
+    failure of `POST /api/estimations/{id}/versions/draft/undo` shows
+    `history.undoFailed`, and one of `…/draft/redo` shows `history.redoFailed`,
+    each with `{message}` = `apiError.requestFailed`. Both go through the same
+    `mutate(kind)`, which picks the key by `kind`, so only a test of each
+    proves that the right one is picked.
+  - `connectSessionSocket` (`src/frontend/src/lib/session/socket.ts`): a frame
+    `{"type":"error",…}` shows `session.socket.error`.
+
+  Measured 2026-12-24: `src/frontend/e2e/undo.test.ts` covers success and the 409
+  conflict only. `src/frontend/e2e/session-connection.test.ts` covers a dead
+  socket and refused tickets (abort, 404, 503), never an error frame. So a
+  regression that puts backend English back on the screen would go unnoticed.
+
+  ## Target
+
+  Two new tests in `undo.test.ts` (undo, redo) and one in
+  `session-connection.test.ts`. All run in German and English,
+  because every expected text is read from the catalog. This task changes no
+  application code; if a test exposes a bug in task-226's code, report it.
+
+  ## Design decisions
+
+  - **The failures are mocked in the browser**, not provoked in the backend:
+    neither a 500 on undo/redo nor an expired ticket can be produced on demand.
+  - **The mocks carry a recognisable English text**, and the test asserts the
+    complete translated sentence, so it proves that the raw text is not shown.
+  - **The undo/redo 500 is mocked with `page.route`.** 500, not 502/503/504: those
+    count as a connection loss and open the blocking `ConnectionLostDialog`.
+  - **The error frame is mocked with `page.routeWebSocket`** (available in the
+    installed Playwright 1.64.1; first use in this repository). Measured with a
+    throwaway script: calling `ws.send(…)` and then `ws.close({ code: 1008, … })`
+    in the handler gives the page `open`, the message, then `close 1008`. That is
+    the order of the real rejection in `SessionSocket.onOpen`.
+  - **Only the FIRST socket is mocked; later ones go to the real server** via
+    `ws.connectToServer()`. `session.socket.error` promises that the connection
+    is restored automatically, so the test checks that this is true: the
+    indicator becomes connected again after the 1 s backoff.
+  - The pattern must be `/\/ws\/sessions\//`, so Vite's own HMR socket is not
+    intercepted.
+
+  There is no GUI change, hence no wireframes.
+
+steps:
+  - |
+    Check that task-226 is done (`jq -r '.tasks["task-226"].status'
+    planning/status.json`) and that `history.undoFailed`, `history.redoFailed`, `apiError.requestFailed`
+    and `session.socket.error` exist in `src/frontend/src/lib/i18n/de.json` and
+    `en.json`. Otherwise stop.
+  - |
+    `src/frontend/e2e/undo.test.ts`: import `catalogText` from `./helpers` and
+    `ErrorBanner` from `./pages`, and add the test
+    `'a failed undo (HTTP 500) shows the translated message and keeps the edit'`:
+    - Set up like the toolbar test (`createProject`, `createEstimation`,
+      `createDraft`, `populateDraft`, `editor.gotoDraft`), change cell `0-0-1`
+      from 2 to 9, wait for the autosave the same way, and expect
+      `toolbar.undoButton` to be enabled.
+    - Route `**/api/estimations/*/versions/draft/undo` to
+      `route.fulfill({ status: 500, contentType: 'application/json',
+      body: JSON.stringify({ message: 'Internal English detail', status: 500 }) })`.
+    - Click `toolbar.undo()`.
+    - Expect, through `ErrorBanner.expectMessage(…)`, the complete sentence:
+      `catalogText('history.undoFailed')` with `{message}` replaced by
+      `catalogText('apiError.requestFailed')`, in which `{status}` is replaced
+      by `500`.
+    - Expect the cell still to hold `9` and the undo button to be enabled again.
+  - |
+    In the same file add the test
+    `'a failed redo (HTTP 500) shows the translated message and keeps the value'`:
+    - Same setup and edit from 2 to 9. Then undo for real through the toolbar,
+      waiting for the undo response as the toolbar test does, and expect the cell
+      to hold `2` and `toolbar.redoButton` to be enabled.
+    - Route `**/api/estimations/*/versions/draft/redo` to the same mocked 500
+      and click `toolbar.redo()`.
+    - Expect the complete sentence built from `catalogText('history.redoFailed')`
+      in the same way, the cell still to hold `2` and the redo button to be
+      enabled again.
+    - Share the mock and the expected sentence between the two tests through a
+      small helper in this file rather than copying them.
+  - |
+    `src/frontend/e2e/session-connection.test.ts`: import `ErrorBanner` from
+    `./pages` and add the test
+    `'a socket error frame shows the translated message and the room reconnects'`,
+    with the context, `seed('dev-admin')`, `setUp` and try/finally of its
+    neighbours:
+    - Before `page.goto`, register
+      `page.routeWebSocket(/\/ws\/sessions\//, …)` with a counter. On the first
+      socket send
+      `JSON.stringify({ type: 'error', message: 'Invalid or expired ticket' })`
+      and close with `{ code: 1008, reason: 'Invalid or expired ticket' }`. On
+      every later socket call `ws.connectToServer()`.
+    - Open `/sessions/<id>` and expect the banner to show
+      `catalogText('session.socket.error')`.
+    - Expect `session-connection` to reach `data-connected="true"` and the
+      counter to be at least 2.
+    - Add a short comment saying why only the first socket is mocked.
+  - |
+    Run both specs. First check that :8090, :5173 and :5432 are free; if not,
+    stop, because the user's own stack is running. Start `./scripts/dev.sh`, then
+    in `src/frontend` run
+    `E2E_LANG=en npx playwright test e2e/undo.test.ts e2e/session-connection.test.ts`
+    and the same with `E2E_LANG=de`. All tests must pass in both languages.
+  - |
+    Prove that the new tests can fail, with the stack still running. Temporarily
+    set `this.error = messageOf(e)` in the `mutate` catch of
+    `src/frontend/src/lib/stores/undo.svelte.ts`, and pass
+    `msg.message ?? ''` to `onError` in the error-frame branch of
+    `src/frontend/src/lib/session/socket.ts`. Run the two specs once with
+    `E2E_LANG=de` and confirm that exactly the three new tests fail. Revert only
+    these two edits and run the specs green again. Afterwards stop only the
+    `dev.sh` this task started (SIGTERM, never `pkill`).
+  - |
+    Run `./gradlew :frontend:check`.
+
+validation:
+  - |
+    grep -q "history.undoFailed" src/frontend/e2e/undo.test.ts && grep -q "history.redoFailed" src/frontend/e2e/undo.test.ts && grep -q "apiError.requestFailed" src/frontend/e2e/undo.test.ts && grep -q "status: 500" src/frontend/e2e/undo.test.ts
+  - |
+    grep -q "routeWebSocket" src/frontend/e2e/session-connection.test.ts && grep -q "connectToServer" src/frontend/e2e/session-connection.test.ts && grep -q "session.socket.error" src/frontend/e2e/session-connection.test.ts
+  - |
+    grep -q "ErrorBanner" src/frontend/e2e/undo.test.ts && grep -q "from './pages'" src/frontend/e2e/session-connection.test.ts
+  - |
+    # the deliberate failure is reverted
+    grep -q "history.undoFailed" src/frontend/src/lib/stores/undo.svelte.ts && grep -q "history.redoFailed" src/frontend/src/lib/stores/undo.svelte.ts && grep -q "session.socket.error" src/frontend/src/lib/session/socket.ts && ! grep -q "onError(msg.message" src/frontend/src/lib/session/socket.ts
+  - |
+    ./gradlew :frontend:check
+
+outputs:
+  - modified: src/frontend/e2e/undo.test.ts
+  - modified: src/frontend/e2e/session-connection.test.ts
